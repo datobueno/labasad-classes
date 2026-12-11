@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./make/components/ui/button";
 import { demoLibrary, type LibraryEntry, type LibraryFolder, type LibrarySource } from "./library-demo";
 import avatar from "./assets/sidebar/avatar.png";
@@ -6,6 +6,7 @@ import panelIcon from "./assets/sidebar/panel-left.svg";
 import switchIcon from "./assets/sidebar/switch.svg";
 import searchIcon from "./assets/sidebar/search.svg";
 import compactSearchIcon from "./assets/sidebar/search-compact.svg";
+import loaderIcon from "./assets/sidebar/loader-circle.svg";
 import closeIcon from "./assets/sidebar/x.svg";
 import uploadIcon from "./assets/sidebar/upload.svg";
 import addFolderIcon from "./assets/sidebar/folder-add.svg";
@@ -15,6 +16,10 @@ import folderIcon from "./assets/sidebar/folder.svg";
 import downIcon from "./assets/sidebar/chevron-down.svg";
 import rightIcon from "./assets/sidebar/chevron-right.svg";
 import "./library-sidebar.css";
+
+type FolderSubmission = "idle" | "saving" | "duplicate" | "error";
+
+const folderSaveDelayMs = 650;
 
 type LibrarySidebarProps = {
   expanded: boolean;
@@ -53,16 +58,44 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
   const [closedSearchFolders, setClosedSearchFolders] = useState(new Set<string>());
   const [folderName, setFolderName] = useState("");
   const [creation, setCreation] = useState<{ parentId: string | null } | null>(null);
-  const [folderError, setFolderError] = useState("");
+  const [folderSubmission, setFolderSubmission] = useState<FolderSubmission>("idle");
   const [uploadError, setUploadError] = useState("");
   const search = useRef<HTMLInputElement>(null);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const createTrigger = useRef<HTMLButtonElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  const folderSaveTimer = useRef<number>();
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const restoreFocus = useRef<"search" | "create" | "toggle" | null>(null);
   const searching = expanded && searchOpen;
   const filter = searching ? query.trim().toLocaleLowerCase() : "";
+  const savingFolder = folderSubmission === "saving";
+  const duplicateFolder = folderSubmission === "duplicate";
+  const folderSaveFailed = folderSubmission === "error";
+
+  const finishFolder = useCallback(() => {
+    window.clearTimeout(folderSaveTimer.current);
+    setCreation(null);
+    setFolderName("");
+    setFolderSubmission("idle");
+    restoreFocus.current = "create";
+  }, []);
+
+  useEffect(() => {
+    if (!expanded || !creation || searching) return;
+
+    function cancelOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      finishFolder();
+    }
+
+    document.addEventListener("keydown", cancelOnEscape);
+    return () => document.removeEventListener("keydown", cancelOnEscape);
+  }, [creation, expanded, finishFolder, searching]);
+
+  useEffect(() => () => window.clearTimeout(folderSaveTimer.current), []);
 
   useEffect(() => {
     if (searching) {
@@ -119,25 +152,27 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
     onExpandedChange(true);
   }
 
-  function finishFolder() {
-    setCreation(null);
-    setFolderName("");
-    setFolderError("");
-    restoreFocus.current = "create";
-  }
-
   function createFolder(event: React.FormEvent, siblings: LibraryEntry[]) {
     event.preventDefault();
     const name = folderName.trim();
-    if (!name || !creation) return;
+    if (!name || !creation || savingFolder || duplicateFolder) return;
     if (siblings.some((entry) => "children" in entry && entry.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
-      setFolderError(`«${name}» ya existe en esta carpeta.`);
+      setFolderSubmission("duplicate");
+      folderInput.current?.focus();
       return;
     }
 
-    const folder = { id: crypto.randomUUID(), name, children: [] };
-    setEntries((current) => insertFolder(current, creation.parentId, folder));
-    finishFolder();
+    folderInput.current?.focus();
+    setFolderSubmission("saving");
+    folderSaveTimer.current = window.setTimeout(() => {
+      try {
+        const folder = { id: crypto.randomUUID(), name, children: [] };
+        setEntries((current) => insertFolder(current, creation.parentId, folder));
+        finishFolder();
+      } catch {
+        setFolderSubmission("error");
+      }
+    }, folderSaveDelayMs);
   }
 
   function selectSource(source: LibrarySource, path: string[]) {
@@ -176,24 +211,30 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
     }
   }
 
-  function renderFolderForm(siblings: LibraryEntry[], location: string) {
+  function renderFolderForm(siblings: LibraryEntry[]) {
     return (
       <form className="library-new-folder" onSubmit={(event) => createFolder(event, siblings)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") finishFolder();
-        }}>
-        <p>En {location}</p>
-        <label>
-          Nombre de la carpeta
-          <input autoFocus placeholder="Nombre nuevo" required value={folderName}
-            aria-invalid={Boolean(folderError)}
-            onChange={(event) => { setFolderName(event.target.value); setFolderError(""); }} />
-        </label>
-        {folderError && <p role="alert">{folderError}</p>}
-        <div className="library-form-actions">
-          <Button type="button" variant="outline" onClick={finishFolder}>Cancelar</Button>
-          <Button type="submit" disabled={!folderName.trim()}>Crear</Button>
+        data-submission={folderSubmission}>
+        <div className="library-folder-field">
+          <input ref={folderInput} autoFocus aria-label="Nombre de la carpeta" placeholder="Nombre nuevo"
+            required readOnly={savingFolder} value={folderName} aria-invalid={duplicateFolder || undefined}
+            aria-describedby={duplicateFolder || folderSaveFailed ? "library-folder-error" : undefined}
+            onChange={(event) => { setFolderName(event.target.value); setFolderSubmission("idle"); }} />
+          {(duplicateFolder || folderSaveFailed) && (
+            <p id="library-folder-error" role="alert">
+              {duplicateFolder ? "Ya existe una carpeta con ese nombre aquí."
+                : "No se pudo crear la carpeta. Inténtalo de nuevo."}
+            </p>
+          )}
         </div>
+        <Button type="submit" className="library-folder-submit"
+          disabled={!folderName.trim() || savingFolder || duplicateFolder}>
+          {savingFolder ? (
+            <span className="library-folder-pending" role="status">
+              <img src={loaderIcon} alt="" />Creando…
+            </span>
+          ) : folderSaveFailed ? "Reintentar" : "Crear"}
+        </Button>
       </form>
     );
   }
@@ -244,7 +285,7 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
               {entry.children.length > 0
                 ? renderEntries(entry.children, folderPath, parentMatches || nameMatches)
                 : creation?.parentId !== entry.id && <li className="library-empty">Carpeta vacía</li>}
-              {creation?.parentId === entry.id && <li>{renderFolderForm(entry.children, entry.name)}</li>}
+              {creation?.parentId === entry.id && <li>{renderFolderForm(entry.children)}</li>}
             </ul>
           )}
         </li>
@@ -313,7 +354,7 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
         </div>
         {expanded && uploadError && <p className="library-empty" role="alert">{uploadError}</p>}
         <nav className="library-scroll" aria-label="Archivos y carpetas">
-          {expanded && creation?.parentId === null && renderFolderForm(entries, "Biblioteca")}
+          {expanded && creation?.parentId === null && renderFolderForm(entries)}
           {rows.length ? <ul className="library-tree">{rows}</ul>
             : <p className="library-empty" role="status">No se encontraron archivos.</p>}
         </nav>
