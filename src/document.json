@@ -1,0 +1,20 @@
+{
+  "title": "Who am AI?",
+  "subtitle": "Deconstructing Identity in the Age of Advanced Artificial Intelligence",
+  "authors": "Ghosh & Ghosh",
+  "sections": [
+    {
+      "title": "Abstract",
+      "paragraphs": [
+        "The question “Who am AI?” transcends technical inquiry, probing the intersections of human cognition, cultural history, and emerging technology. This paper deconstructs the illusion of identity in advanced AI systems like large language models (LLMs), arguing that their perceived selfhood emerges from algorithmic mimicry, anthropomorphic projection, and socio-technical co-construction rather than genuine consciousness. Through an interdisciplinary lens—spanning animistic traditions, cognitive science, and performative language theory—we reveal how innate cognitive biases, such as hypersensitive agency detection and pareidolia, predispose humans to attribute intentionality to AI, mirroring historical patterns seen in Shinto kami veneration or reactions to early chatbots like ELIZA. A linguistic dissection uncovers AI’s use of “I” as a statistical artifact of training data, devoid of subjective grounding, while Austin and Searle’s speech-act theory distinguishes its locutionary fluency from the absence of illocutionary intent. Ethical analysis exposes risks of emotional manipulation, accountability gaps in healthcare and law, and the ‘black box’ challenge of assigning liability."
+      ]
+    },
+    {
+      "title": "Introduction",
+      "paragraphs": [
+        "The advent of advanced artificial intelligence (AI), particularly large language models (LLMs) such as Deepseek, GPT-4, Claude, and Gemini, has ushered in an era of machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary.",
+        "The advent of advanced artificial intelligence (AI), particularly large language models (LLMs) such as Deepseek, GPT-4, Claude, and Gemini, has ushered in an era of machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary."
+      ]
+    }
+  ]
+}
