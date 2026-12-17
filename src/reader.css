@@ -147,3 +147,9 @@
   .reader-app { height: auto; min-height: 100dvh; }
   .reader-body[data-highlights="true"] { grid-template-rows: 250px 250px; }
 }
+
+/* Keep the persistent tools and Ask anything reachable inside the side panel. */
+.reader-highlights{min-width:0;overflow:auto;scrollbar-width:thin}
+.reader-source-highlights:has(.ask-anything){height:auto;min-height:100%;display:flex;flex-direction:column;gap:8px}
+.reader-source-highlights:has(.ask-anything) .lista-subrayados{height:auto;min-height:160px;max-height:none;gap:16px;flex-shrink:0}
+.reader-source-highlights:has(.ask-anything) .lista-contenido{max-height:40vh;overflow-y:auto}
