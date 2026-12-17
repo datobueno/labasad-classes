@@ -1,6 +1,9 @@
+import { api, backendEnabled, loadSource, type DocumentRecord, type FolderRecord } from "./api";
+import { importRemoteFiles } from "./library-upload";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./make/components/ui/button";
 import { demoLibrary, type LibraryEntry, type LibraryFolder, type LibrarySource } from "./library-demo";
+import { importLibraryFiles } from "./library-upload";
 import avatar from "./assets/sidebar/avatar.png";
 import panelIcon from "./assets/sidebar/panel-left.svg";
 import switchIcon from "./assets/sidebar/switch.svg";
@@ -37,29 +40,54 @@ function matchesQuery(entry: LibraryEntry, query: string): boolean {
 }
 
 function insertFolder(entries: LibraryEntry[], parentId: string | null, folder: LibraryFolder): LibraryEntry[] {
-  if (parentId === null) return [...entries, folder];
+  if (parentId === null) return [folder, ...entries];
 
   return entries.map((entry) => {
     if (!("children" in entry)) return entry;
     const children = entry.id === parentId
-      ? [...entry.children, folder]
+      ? [folder, ...entry.children]
       : insertFolder(entry.children, parentId, folder);
     return { ...entry, children };
   });
 }
 
+function folderNameExists(entries: LibraryEntry[], name: string) {
+  return entries.some((entry) => "children" in entry && entry.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+}
+
+function nextFolderName(entries: LibraryEntry[]) {
+  const base = "Sin título";
+  let name = base;
+  for (let suffix = 2; folderNameExists(entries, name); suffix++) {
+    name = `${base} ${suffix}`;
+  }
+  return name;
+}
+
 export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: LibrarySidebarProps) {
-  const [entries, setEntries] = useState<LibraryEntry[]>(demoLibrary);
-  const [selection, setSelection] = useState({ id: "research", path: ["research"], folder: true });
+  const [entries, setEntries] = useState<LibraryEntry[]>(backendEnabled ? [] : demoLibrary);
+  const [libraryLoading,setLibraryLoading]=useState(backendEnabled);
+  async function refreshLibrary(){
+    const [folders,docs]=await Promise.all([api<FolderRecord[]>("/folders"),api<DocumentRecord[]>("/documents")]);
+    function tree(parent:string|null):LibraryEntry[]{return [...folders.filter(f=>f.parentId===parent).map(f=>({id:f.id,name:f.name,children:tree(f.id)})),...docs.filter(d=>d.folderId===parent).map(d=>({id:d.id,label:d.title,lang:"es" as const,remote:true,document:{title:d.title,authors:d.authors,subtitle:"",sections:[]}}))];}
+    const result=tree(null);setEntries(result);return result;
+  }
+  useEffect(()=>{if(backendEnabled)refreshLibrary().then(async items=>{
+    const last=localStorage.getItem("labasad.lastDocument");if(!last)return;
+    const find=(nodes:LibraryEntry[],path:string[]=[]):{source:LibrarySource;path:string[]}|null=>{for(const entry of nodes){if("children" in entry){const result=find(entry.children,[...path,entry.id]);if(result)return result;}else if(entry.id===last)return {source:entry,path};}return null;};
+    const result=find(items);if(result){setOpenFolders(current=>new Set([...current,...result.path]));await selectSource(result.source,result.path);}else localStorage.removeItem("labasad.lastDocument");
+  }).catch(e=>setUploadError(e.message)).finally(()=>setLibraryLoading(false));},[]);
+  const [selection, setSelection] = useState(backendEnabled ? { id: "library", path: [] as string[], folder: true } : { id: "research", path: ["research"], folder: true });
   const [openFolders, setOpenFolders] = useState(new Set(["research", "fieldwork"]));
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchFromCompact, setSearchFromCompact] = useState(false);
   const [query, setQuery] = useState("");
   const [closedSearchFolders, setClosedSearchFolders] = useState(new Set<string>());
   const [folderName, setFolderName] = useState("");
-  const [creation, setCreation] = useState<{ parentId: string | null } | null>(null);
+  const [creation, setCreation] = useState<{ parentId: string | null; path: string[] } | null>(null);
   const [folderSubmission, setFolderSubmission] = useState<FolderSubmission>("idle");
   const [uploadError, setUploadError] = useState("");
+  const [uploading, setUploading] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const createTrigger = useRef<HTMLButtonElement>(null);
@@ -67,12 +95,19 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
   const folderSaveTimer = useRef<number>();
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const directoryInput = useRef<HTMLInputElement>(null);
+  const uploadMenu = useRef<HTMLDetailsElement>(null);
   const restoreFocus = useRef<"search" | "create" | "toggle" | null>(null);
   const searching = expanded && searchOpen;
   const filter = searching ? query.trim().toLocaleLowerCase() : "";
   const savingFolder = folderSubmission === "saving";
   const duplicateFolder = folderSubmission === "duplicate";
   const folderSaveFailed = folderSubmission === "error";
+  const selectFolderName = useCallback((input: HTMLInputElement | null) => {
+    folderInput.current = input;
+    input?.focus();
+    input?.select();
+  }, []);
 
   const finishFolder = useCallback(() => {
     window.clearTimeout(folderSaveTimer.current);
@@ -96,6 +131,26 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
   }, [creation, expanded, finishFolder, searching]);
 
   useEffect(() => () => window.clearTimeout(folderSaveTimer.current), []);
+
+  useEffect(() => {
+    function closeUploadMenu(event: PointerEvent | KeyboardEvent) {
+      const menu = uploadMenu.current;
+      if (!menu?.open) return;
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        menu.querySelector("summary")?.focus();
+      } else if (menu.contains(event.target as Node)) return;
+      menu.open = false;
+    }
+
+    document.addEventListener("pointerdown", closeUploadMenu);
+    document.addEventListener("keydown", closeUploadMenu);
+    return () => {
+      document.removeEventListener("pointerdown", closeUploadMenu);
+      document.removeEventListener("keydown", closeUploadMenu);
+    };
+  }, []);
 
   useEffect(() => {
     if (searching) {
@@ -143,20 +198,28 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
   }
 
   function startFolder() {
-    if (creation) return;
-    const path = expanded ? (selection.folder ? selection.path : selection.path.slice(0, -1)) : [];
-    setCreation({ parentId: path.at(-1) ?? null });
+    const path = creation?.path ?? (expanded ? (selection.folder ? selection.path : selection.path.slice(0, -1)) : []);
+    if (!creation) {
+      const siblings = path.reduce((items, id) => {
+        const folder = items.find((item): item is LibraryFolder => item.id === id && "children" in item);
+        return folder?.children ?? [];
+      }, entries);
+      setFolderName(nextFolderName(siblings));
+      setCreation({ parentId: path.at(-1) ?? null, path });
+    } else {
+      folderInput.current?.focus();
+    }
     setOpenFolders((current) => new Set([...current, ...path]));
     setSearchOpen(false);
     updateQuery("");
     onExpandedChange(true);
   }
 
-  function createFolder(event: React.FormEvent, siblings: LibraryEntry[]) {
+  async function createFolder(event: React.FormEvent, siblings: LibraryEntry[]) {
     event.preventDefault();
     const name = folderName.trim();
     if (!name || !creation || savingFolder || duplicateFolder) return;
-    if (siblings.some((entry) => "children" in entry && entry.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+    if (folderNameExists(siblings, name)) {
       setFolderSubmission("duplicate");
       folderInput.current?.focus();
       return;
@@ -164,10 +227,20 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
 
     folderInput.current?.focus();
     setFolderSubmission("saving");
+    if (backendEnabled) {
+      try {
+        const folder = await api<FolderRecord>("/folders", "POST", { name, parentId: creation.parentId });
+        await refreshLibrary();
+        setSelection({ id: folder.id, path: [...creation.path, folder.id], folder: true });
+        finishFolder();
+      } catch { setFolderSubmission("error"); }
+      return;
+    }
     folderSaveTimer.current = window.setTimeout(() => {
       try {
         const folder = { id: crypto.randomUUID(), name, children: [] };
         setEntries((current) => insertFolder(current, creation.parentId, folder));
+        setSelection({ id: folder.id, path: [...creation.path, folder.id], folder: true });
         finishFolder();
       } catch {
         setFolderSubmission("error");
@@ -175,66 +248,111 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
     }, folderSaveDelayMs);
   }
 
-  function selectSource(source: LibrarySource, path: string[]) {
+  const sourceRequest=useRef(0);
+  async function selectSource(source: LibrarySource, path: string[]) {
+    const requestId=++sourceRequest.current;
+    if(source.remote&&!source.pages){try{const d=await api<DocumentRecord>("/documents/"+source.id);source=await loadSource(d);if(requestId!==sourceRequest.current)return;}catch(e){if(requestId===sourceRequest.current)setUploadError(String(e));return;}}
     setSelection({ id: source.id, path: [...path, source.id], folder: false });
     if (searching) setOpenFolders((current) => new Set([...current, ...path]));
     setSearchOpen(false);
     updateQuery("");
     if (searching && searchFromCompact) onExpandedChange(false);
+    if(backendEnabled)localStorage.setItem("labasad.lastDocument",source.id);
     onSelectSource(source);
   }
 
-  async function uploadFile(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.currentTarget.files?.[0];
+  function chooseUpload(input: HTMLInputElement | null) {
+    if (uploadMenu.current) uploadMenu.current.open = false;
+    input?.click();
+  }
+
+  async function uploadFiles(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
     event.currentTarget.value = "";
-    if (!file) return;
+    if (!files.length || uploading) return;
     setUploadError("");
+    setUploading(true);
 
     try {
-      const content = await file.text();
-      const source: LibrarySource = {
-        id: crypto.randomUUID(),
-        label: file.name,
-        lang: "es",
-        document: {
-          title: file.name,
-          subtitle: "",
-          authors: "Archivo local",
-          sections: [{ title: "Contenido", paragraphs: content.split(/\r?\n\s*\r?\n/).filter(Boolean) }],
-        },
-      };
-      setEntries((current) => [...current, source]);
-      selectSource(source, []);
-    } catch {
-      setUploadError("No se pudo leer el archivo.");
+      if (backendEnabled) {
+        const path = selection.folder ? selection.path : selection.path.slice(0, -1);
+        const imported = await importRemoteFiles(files, path);
+        await refreshLibrary();
+        setOpenFolders(current => new Set([...current, ...path, ...imported.folderIds]));
+        if (imported.firstSource) await selectSource(imported.firstSource.source, imported.firstSource.path);
+        setUploadError(imported.errors.join(" "));
+        onExpandedChange(true);
+        return;
+      }
+      const imported = await importLibraryFiles(files);
+      setEntries((current) => [...current, ...imported.entries]);
+      setOpenFolders((current) => new Set([...current, ...imported.folderIds]));
+      if (imported.firstSource) selectSource(imported.firstSource.source, imported.firstSource.path);
+      setSearchOpen(false);
+      updateQuery("");
+      const messages = [];
+      if (imported.skippedFiles) messages.push(`Archivos omitidos: ${imported.skippedFiles}. Solo se admiten .txt y .md.`);
+      if (imported.failedFiles) messages.push(`No se pudieron leer ${imported.failedFiles} archivo(s).`);
+      setUploadError(messages.join(" "));
       onExpandedChange(true);
+    } catch {
+      setUploadError("No se pudieron importar los archivos. Inténtalo de nuevo.");
+      onExpandedChange(true);
+    } finally {
+      setUploading(false);
     }
+  }
+
+  async function removeEntry(entry:LibraryEntry){if(!window.confirm("¿Eliminar "+("children" in entry?entry.name:entry.label)+"?"))return;try{await api(("/"+("children" in entry?"folders":"documents")+"/"+entry.id),"DELETE");await refreshLibrary();if(localStorage.getItem("labasad.lastDocument")===entry.id){localStorage.removeItem("labasad.lastDocument");onSelectSource({id:"empty",label:"Biblioteca",lang:"es",document:{title:"Selecciona un documento",authors:"",subtitle:"",sections:[]}});}if(selection.path.includes(entry.id)){setSelection({id:"library",path:[],folder:true});onSelectSource({id:"empty",label:"Biblioteca",lang:"es",document:{title:"Selecciona un documento",authors:"",subtitle:"",sections:[]}});}}catch(e){setUploadError(String(e));}}
+  const [editingEntry,setEditingEntry]=useState<{entry:LibraryEntry;name:string;parentId:string;authors:string}|null>(null);
+  const [editingBusy,setEditingBusy]=useState(false);
+  function allFolders(nodes:LibraryEntry[],prefix=""): {id:string;name:string}[]{return nodes.flatMap(entry=>"children" in entry?[{id:entry.id,name:prefix+entry.name},...allFolders(entry.children,prefix+entry.name+" / ")]:[]);}
+  function editEntry(entry:LibraryEntry,parentId:string|null){setEditingEntry({entry,name:"children" in entry?entry.name:entry.label,parentId:parentId??"",authors:"children" in entry?"":entry.document.authors});}
+  async function saveEntry(event:React.FormEvent){event.preventDefault();if(!editingEntry||editingBusy)return;setEditingBusy(true);setUploadError("");const {entry,name,parentId,authors}=editingEntry,folder="children" in entry;try{
+    await api("/"+(folder?"folders":"documents")+"/"+entry.id,"PATCH",folder?{name,parentId:parentId||null}:{title:name,folderId:parentId||null,authors});
+    const result=await refreshLibrary();
+    const find=(nodes:LibraryEntry[],id:string,path:string[]=[]):{entry:LibraryEntry;path:string[]}|null=>{for(const node of nodes){if(node.id===id)return {entry:node,path};if("children" in node){const hit=find(node.children,id,[...path,node.id]);if(hit)return hit;}}return null;};
+    const active=localStorage.getItem("labasad.lastDocument");const hit=active?find(result,active):null;
+    if(hit&&! ("children" in hit.entry)){setOpenFolders(current=>new Set([...current,...hit.path]));await selectSource(hit.entry,hit.path);}
+    else setSelection({id:"library",path:[],folder:true});
+    setEditingEntry(null);
+  }catch(e){setUploadError(String(e));}finally{setEditingBusy(false);}}
+  function entryActions(entry: LibraryEntry, parentId: string | null) {
+    if (!backendEnabled || !expanded) return null;
+    return <details className="library-menu library-entry-menu">
+      <summary aria-label={"Opciones de " + ("children" in entry ? entry.name : entry.label)}>···</summary>
+      <div className="library-popover">
+        <Button type="button" variant="ghost" onClick={event => { event.currentTarget.closest("details")!.open = false; editEntry(entry, parentId); }}>Editar o mover</Button>
+        <Button type="button" variant="ghost" onClick={event => { event.currentTarget.closest("details")!.open = false; void removeEntry(entry); }}>Eliminar</Button>
+      </div>
+    </details>;
   }
 
   function renderFolderForm(siblings: LibraryEntry[]) {
     return (
       <form className="library-new-folder" onSubmit={(event) => createFolder(event, siblings)}
         data-submission={folderSubmission}>
-        <div className="library-folder-field">
-          <input ref={folderInput} autoFocus aria-label="Nombre de la carpeta" placeholder="Nombre nuevo"
+        <div className="library-folder-field" data-active="true">
+          <img src={folderIcon} alt="" />
+          <input ref={selectFolderName} aria-label="Nombre de la carpeta"
             required readOnly={savingFolder} value={folderName} aria-invalid={duplicateFolder || undefined}
             aria-describedby={duplicateFolder || folderSaveFailed ? "library-folder-error" : undefined}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }}
             onChange={(event) => { setFolderName(event.target.value); setFolderSubmission("idle"); }} />
-          {(duplicateFolder || folderSaveFailed) && (
-            <p id="library-folder-error" role="alert">
-              {duplicateFolder ? "Ya existe una carpeta con ese nombre aquí."
-                : "No se pudo crear la carpeta. Inténtalo de nuevo."}
-            </p>
-          )}
+          {savingFolder
+            ? <img className="library-folder-pending" src={loaderIcon} alt="Creando…" role="status" />
+            : <img src={rightIcon} alt="" />}
         </div>
-        <Button type="submit" className="library-folder-submit"
-          disabled={!folderName.trim() || savingFolder || duplicateFolder}>
-          {savingFolder ? (
-            <span className="library-folder-pending" role="status">
-              <img src={loaderIcon} alt="" />Creando…
-            </span>
-          ) : folderSaveFailed ? "Reintentar" : "Crear"}
-        </Button>
+        {(duplicateFolder || folderSaveFailed) && (
+          <p id="library-folder-error" role="alert">
+            {duplicateFolder ? "Ya existe una carpeta con ese nombre aquí."
+              : "No se pudo crear la carpeta. Pulsa Intro para reintentar."}
+          </p>
+        )}
       </form>
     );
   }
@@ -249,11 +367,11 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
       if (!("children" in entry)) {
         return (
           <li key={entry.id}>
-            <Button type="button" variant="ghost" className="library-row"
+            <div className="library-source-row"><Button type="button" variant="ghost" className="library-row"
               aria-current={selected || undefined} title={entry.label}
               onClick={() => selectSource(entry, path)}>
               <span>{entry.label}</span>
-            </Button>
+            </Button>{entryActions(entry, path.at(-1) ?? null)}</div>
           </li>
         );
       }
@@ -271,6 +389,7 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
               <img src={open ? (path.length ? nestedOpenIcon : openFolderIcon) : folderIcon} alt="" />
               {expanded && <span>{entry.name}</span>}
             </Button>
+            {entryActions(entry, path.at(-1) ?? null)}
             {expanded && (
               <Button type="button" variant="ghost" className="library-icon library-disclosure"
                 aria-expanded={open} aria-label={`${open ? "Contraer" : "Desplegar"} ${entry.name}`}
@@ -282,10 +401,10 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
           </div>
           {expanded && open && (
             <ul className="library-tree" data-nested={path.length > 0}>
+              {creation?.parentId === entry.id && <li>{renderFolderForm(entry.children)}</li>}
               {entry.children.length > 0
                 ? renderEntries(entry.children, folderPath, parentMatches || nameMatches)
                 : creation?.parentId !== entry.id && <li className="library-empty">Carpeta vacía</li>}
-              {creation?.parentId === entry.id && <li>{renderFolderForm(entry.children)}</li>}
             </ul>
           )}
         </li>
@@ -342,20 +461,37 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
               <img src={compactSearchIcon} alt="" />
             </Button>
           )}
-          <Button type="button" variant="ghost" className="library-icon" aria-label="Subir archivo de texto"
-            title="Subir archivo (.txt, .md)" onClick={() => fileInput.current?.click()}>
-            <img src={uploadIcon} alt="" />
-          </Button>
+          <details ref={uploadMenu} className="library-menu library-upload" aria-busy={uploading}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false;
+            }}>
+            <summary className="library-icon" aria-label="Subir archivos o carpetas" title="Subir archivos o carpetas">
+              <img src={uploading ? loaderIcon : uploadIcon} alt="" />
+            </summary>
+            <div className="library-popover library-upload-options">
+              <Button type="button" variant="ghost" className="library-row" disabled={uploading}
+                onClick={() => chooseUpload(fileInput.current)}>{backendEnabled ? "Subir archivos (.pdf, .txt, .md)" : "Subir archivos (.txt, .md)"}</Button>
+              <Button type="button" variant="ghost" className="library-row" disabled={uploading}
+                onClick={() => chooseUpload(directoryInput.current)}>Subir carpeta</Button>
+            </div>
+          </details>
           <Button ref={createTrigger} type="button" variant="ghost" className="library-icon" aria-label="Crear carpeta"
             title="Crear carpeta" onClick={startFolder}>
             <img src={addFolderIcon} alt="" />
           </Button>
-          <input ref={fileInput} type="file" accept=".txt,.md,text/plain,text/markdown" hidden onChange={uploadFile} />
+          <input ref={fileInput} type="file" accept={backendEnabled ? ".pdf,.txt,.md,application/pdf,text/plain,text/markdown" : ".txt,.md,text/plain,text/markdown"} multiple hidden onChange={uploadFiles} />
+          <input ref={directoryInput} type="file" {...{ webkitdirectory: "" }} multiple hidden onChange={uploadFiles} />
         </div>
         {expanded && uploadError && <p className="library-empty" role="alert">{uploadError}</p>}
+        {expanded&&editingEntry&&<form className="ask-anything" onSubmit={saveEntry}><label>Nombre<input required maxLength={250} value={editingEntry.name} onChange={e=>setEditingEntry({...editingEntry,name:e.target.value})}/></label>{!("children" in editingEntry.entry)&&<label>Autores<input maxLength={500} value={editingEntry.authors} onChange={e=>setEditingEntry({...editingEntry,authors:e.target.value})}/></label>}<label>Mover a<select value={editingEntry.parentId} onChange={e=>setEditingEntry({...editingEntry,parentId:e.target.value})}><option value="">Biblioteca</option>{allFolders(entries).filter(x=>x.id!==editingEntry.entry.id&&(!("children" in editingEntry.entry)||!allFolders(editingEntry.entry.children).some(f=>f.id===x.id))).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><Button type="submit" disabled={editingBusy||!editingEntry.name.trim()}>Guardar</Button><Button type="button" variant="ghost" disabled={editingBusy} onClick={()=>setEditingEntry(null)}>Cancelar</Button></form>}
+        {libraryLoading && <p role="status" className="library-empty">Cargando biblioteca…</p>}
         <nav className="library-scroll" aria-label="Archivos y carpetas">
-          {expanded && creation?.parentId === null && renderFolderForm(entries)}
-          {rows.length ? <ul className="library-tree">{rows}</ul>
+          {rows.length || (expanded && creation?.parentId === null) ? (
+            <ul className="library-tree">
+              {expanded && creation?.parentId === null && <li>{renderFolderForm(entries)}</li>}
+              {rows}
+            </ul>
+          )
             : <p className="library-empty" role="status">No se encontraron archivos.</p>}
         </nav>
       </div>

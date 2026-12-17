@@ -7,6 +7,10 @@ export type LibrarySource = {
   document: ReadingDocument;
   label: string;
   lang: "es" | "en";
+  remote?: boolean;
+  pages?: import("./api").Page[];
+  extractionStatus?: string;
+  mimeType?: string;
 };
 
 export type LibraryFolder = {
