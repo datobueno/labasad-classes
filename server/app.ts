@@ -15,6 +15,8 @@ export function createApp(config:{dataDir:string;origin:string;mode:"mock"|"live
   app.disable("x-powered-by");
   app.use(helmet({crossOriginResourcePolicy:{policy:"same-site"}}));
   app.use((req,res,next)=>{
+    const host=req.get("host")??"";
+    if(!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host)){next(new ApiError(403,"HOST_DENIED","Only loopback hosts are allowed"));return;}
     const origin=req.get("origin");
     if(origin&&origin!==config.origin){next(new ApiError(403,"ORIGIN_DENIED","Origin not allowed"));return;}
     if(!["GET","HEAD","OPTIONS"].includes(req.method)&&req.get("x-local-client")!=="labasad"){next(new ApiError(403,"CLIENT_HEADER_REQUIRED","Missing local client header"));return;}

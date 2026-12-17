@@ -26,7 +26,7 @@ export function makeProvider(config:{mode:"mock"|"live";groqKey?:string;firecraw
   return {
     mock:false,
     async json(system,data,usage,signal){
-      const response=await post("https://api.groq.com/openai/v1/chat/completions",config.groqKey??"",{model:"openai/gpt-oss-20b",messages:[{role:"system",content:system},{role:"user",content:JSON.stringify(data)}],response_format:{type:"json_object"},max_completion_tokens:4096,temperature:0.2},signal);
+      const response=await post("https://api.groq.com/openai/v1/chat/completions",config.groqKey??"",{model:"openai/gpt-oss-20b",messages:[{role:"system",content:system},{role:"user",content:JSON.stringify(data)}],response_format:{type:"json_object"},max_completion_tokens:4096,reasoning_effort:"low",temperature:0.2},signal);
       usage.inputTokens+=response.usage?.prompt_tokens??0;usage.outputTokens+=response.usage?.completion_tokens??0;
       try{return JSON.parse(response.choices[0].message.content);}catch{throw new ApiError(502,"INVALID_MODEL_OUTPUT","Model did not return valid JSON");}
     },
@@ -34,7 +34,8 @@ export function makeProvider(config:{mode:"mock"|"live";groqKey?:string;firecraw
       usage.searchCalls++;
       const response=await post("https://api.firecrawl.dev/v2/search",config.firecrawlKey??"",{query,limit:10,sources:["web"]},signal);
       if(!response.success)throw new ApiError(502,"SEARCH_FAILED","Search failed");
-      const items=z.array(z.object({url:z.string(),title:z.string().optional(),description:z.string().optional()})).parse(response.data?.web??[]);
+      const parsed=z.array(z.object({url:z.string(),title:z.string().nullish(),description:z.string().nullish()})).safeParse(response.data?.web??[]);
+      if(!parsed.success)throw new ApiError(502,"INVALID_SEARCH_RESPONSE","Invalid search response");const items=parsed.data;
       return items.slice(0,10).flatMap(x=>{const url=publicUrl(x.url);return url?[{url,title:(x.title??url).slice(0,300),description:(x.description??"").slice(0,1000)}]:[];});
     },
     async scrape(hit,usage,signal){

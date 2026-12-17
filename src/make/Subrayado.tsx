@@ -21,6 +21,11 @@ type SubrayadoProps = {
   onFavoriteChange?: (value:boolean)=>void;
   onQuestionsChange?: (ids:string[])=>void;
   onDelete?: ()=>void;
+  noteValue?: string;
+  colorValue?: string;
+  contextSelected?: boolean;
+  onContextChange?: (value:boolean)=>void;
+  onEdit?: (patch:{note:string;color:string})=>Promise<boolean>;
   textoOriginal?: string;
   preguntas?: readonly { id: string; texto: string }[];
 };
@@ -46,7 +51,7 @@ export function Subrayado({
   estado = "Con fuente",
   pagina = 24,
   guardandoPreguntas = false,
-  favoriteValue,linkedQuestionIds,onFavoriteChange,onQuestionsChange,onDelete,
+  favoriteValue,linkedQuestionIds,onFavoriteChange,onQuestionsChange,onDelete,noteValue,colorValue,contextSelected,onContextChange,onEdit,
   textoOriginal = "«Recordar una idea no implica recordar las palabras con las que fue expresada.»",
   preguntas = preguntasDeEjemplo,
 }: SubrayadoProps) {
@@ -58,6 +63,10 @@ export function Subrayado({
   const vinculos=linkedQuestionIds===undefined?localLinks:new Set(linkedQuestionIds);
   const [seleccion, setSeleccion] = useState(vinculos);
   const [abierto, setAbierto] = useState(false);
+  const [editing,setEditing]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const [note,setNote]=useState(noteValue??"");
+  const [color,setColor]=useState(colorValue??"#fff09b");
   const [busqueda, setBusqueda] = useState("");
   const selector = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -225,6 +234,7 @@ export function Subrayado({
         </div>
       </header>
       <blockquote>{textoOriginal}</blockquote>
+      {onEdit&&<div className="annotation-edit">{noteValue&&<p>{noteValue}</p>}{editing?<form onSubmit={async e=>{e.preventDefault();if(saving)return;setSaving(true);try{if(await onEdit({note,color}))setEditing(false);}finally{setSaving(false);}}}><label>Nota<textarea value={note} maxLength={10000} onChange={e=>setNote(e.target.value)}/></label><label>Color <input type="color" value={color} onChange={e=>setColor(e.target.value)}/></label><Button disabled={saving} type="submit" className="action">{saving?"Guardando…":"Guardar"}</Button><Button disabled={saving} type="button" className="action" onClick={()=>setEditing(false)}>Cancelar</Button></form>:<Button type="button" variant="ghost" className="action" onClick={()=>{setNote(noteValue??"");setColor(colorValue??"#fff09b");setEditing(true);}}>Editar nota y color</Button>}{onContextChange&&<label><input type="checkbox" checked={contextSelected??false} onChange={e=>onContextChange(e.target.checked)}/> Usar en Ask anything</label>}</div>
     </article>
   );
 }

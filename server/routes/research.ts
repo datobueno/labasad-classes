@@ -18,7 +18,7 @@ export function researchRoutes(db:Store,provider:Provider){
   r.post("/documents/:id/conversations",(req,res)=>{getDocument(db,req.params.id);res.status(201).json(create(req.params.id));});
   r.get("/conversations/:id/messages",(req,res)=>{conv(req.params.id);res.json(history(req.params.id).map(m=>{
     const item=db.select().from(research).where(eq(m.role==="assistant"?research.answerMessageId:research.messageId,m.id)).get();
-    return {...m,research:item?{...item,sources:db.select().from(sources).where(eq(sources.researchId,item.id)).all()}:null};
+    return {...m,research:item?{...item,sources:db.select().from(sources).where(eq(sources.researchId,item.id)).orderBy(asc(sources.position)).all()}:null};
   }));});
   let active=0;
   const busy=new Set<string>();
@@ -46,8 +46,9 @@ export function researchRoutes(db:Store,provider:Provider){
       const offset=b.selectedText?d.extractedText.indexOf(b.selectedText):selected[0]?d.extractedText.indexOf(selected[0]):0;
       const start=Math.max(0,offset-10000);
       const result=await investigate(provider,{question:b.question,document:d.extractedText.slice(start,start+32000),selectedText:b.selectedText.slice(0,12000),highlights:selected.join("\n").slice(0,8000).split("\n"),history:prior,allowWeb:b.allowWeb},usage,queries,signal);
+      signal.throwIfAborted();
       const answerMessageId=randomUUID(),retrievedAt=now();
-      const saved=result.evidence.map(e=>({id:randomUUID(),researchId,title:e.title,url:e.url,excerpt:e.excerpt,retrievedAt}));
+      const saved=result.evidence.map((e,position)=>({id:randomUUID(),researchId,title:e.title,url:e.url,excerpt:e.excerpt,position,retrievedAt}));
       db.transaction(tx=>{
         tx.insert(messages).values({id:answerMessageId,conversationId:c.id,role:"assistant",content:result.answer,createdAt:now()}).run();
         tx.update(research).set({answerMessageId,status:"completed",queries,usage,updatedAt:now()}).where(eq(research.id,researchId)).run();
@@ -57,6 +58,7 @@ export function researchRoutes(db:Store,provider:Provider){
       if(!controller.signal.aborted)res.json({status:"completed",mode:provider.mock?"mock":"live",conversationId:c.id,answer:result.answer,queries,sources:saved,usage});
     }catch(e){
       db.update(research).set({status:"failed",queries,usage,error:e instanceof ApiError?e.code:"RESEARCH_FAILED",updatedAt:now()}).where(eq(research.id,researchId)).run();
+      if(!controller.signal.aborted&&signal.aborted)throw new ApiError(504,"RESEARCH_TIMEOUT","Investigation timed out");
       if(!controller.signal.aborted)throw e instanceof z.ZodError?new ApiError(502,"INVALID_PROVIDER_OUTPUT","Invalid provider output"):e;
     }finally{active--;busy.delete(c.id);res.off("close",disconnect);}
   });

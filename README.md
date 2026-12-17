@@ -52,7 +52,7 @@ Todas las mutaciones requieren X-Local-Client: labasad. El header es protección
 - GET, POST /api/documents/:id/conversations; GET /api/conversations/:id/messages.
 - POST /api/research: question,documentId,conversationId opcional,selectedText,highlightIds,allowExternal,allowWeb. Devuelve status,mode,conversationId,answer,queries,sources,usage.
 
-Al borrar un documento se eliminan sus anotaciones, preguntas, conversaciones y fuentes por cascada. El archivo se mueve temporalmente antes del borrado. Una interrupción abrupta puede dejar archivos .deleting u originales huérfanos; se requiere reconciliación manual en esta versión. Los PDFs escaneados sin texto conservan el original; no hay OCR. El lector usa texto extraído por página y enlace al PDF original, no reconstruye el layout gráfico.
+Al borrar un documento se eliminan sus anotaciones, preguntas, conversaciones y fuentes por cascada. El archivo se mueve temporalmente antes del borrado. Al arrancar se restauran archivos .deleting asociados a filas existentes y se trasladan los archivos huérfanos reconocidos a data/recovery, sin eliminarlos. Los originales ausentes se notifican en el log; recuperar desde copia de seguridad. Los PDFs escaneados sin texto conservan el original; no hay OCR. El lector usa texto extraído por página y enlace al PDF original, no reconstruye el layout gráfico.
 
 ### Verificación
 
@@ -62,4 +62,13 @@ npm --prefix server test
 npm run build
 ```
 
-Las pruebas usan SQLite temporal y proveedor mock. Pendiente verificar ejecución real, contratos live, compatibilidad visual con Figma, recuperar el último documento abierto, UI de mover/renombrar, notas y colores, y selección entre páginas. No se modifica el workflow de Pages.
+Las pruebas usan SQLite temporal y proveedor mock. Incluye recuperación del último documento abierto, renombrado y movimiento, edición de anotaciones y selección entre páginas. El componente de investigación adapta la geometría y reglas del scaffold Figma 219:3949 a la pregunta obligatoria. Pendiente cotejo visual pixel-perfect en navegador y llamadas reales con credenciales propias. No se modifica el workflow de Pages.
+
+### Contratos externos revisados
+
+- https://console.groq.com/docs/model/openai/gpt-oss-20b
+- https://console.groq.com/docs/structured-outputs
+- https://docs.firecrawl.dev/features/search
+- https://docs.firecrawl.dev/features/scrape
+
+La privacidad de las consultas generadas no se puede garantizar mediante filtros heurísticos. No usar con información confidencial ni exponer el puerto fuera de loopback. Las llamadas reales requieren claves y consentimiento explícito.

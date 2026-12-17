@@ -56,9 +56,13 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
   async function refreshLibrary(){
     const [folders,docs]=await Promise.all([api<FolderRecord[]>("/folders"),api<DocumentRecord[]>("/documents")]);
     function tree(parent:string|null):LibraryEntry[]{return [...folders.filter(f=>f.parentId===parent).map(f=>({id:f.id,name:f.name,children:tree(f.id)})),...docs.filter(d=>d.folderId===parent).map(d=>({id:d.id,label:d.title,lang:"es" as const,remote:true,document:{title:d.title,authors:d.authors,subtitle:"",sections:[]}}))];}
-    setEntries(tree(null));
+    const result=tree(null);setEntries(result);return result;
   }
-  useEffect(()=>{if(backendEnabled)refreshLibrary().catch(e=>setUploadError(e.message)).finally(()=>setLibraryLoading(false));},[]);
+  useEffect(()=>{if(backendEnabled)refreshLibrary().then(async items=>{
+    const last=localStorage.getItem("labasad.lastDocument");if(!last)return;
+    const find=(nodes:LibraryEntry[],path:string[]=[]):{source:LibrarySource;path:string[]}|null=>{for(const entry of nodes){if("children" in entry){const result=find(entry.children,[...path,entry.id]);if(result)return result;}else if(entry.id===last)return {source:entry,path};}return null;};
+    const result=find(items);if(result){setOpenFolders(current=>new Set([...current,...result.path]));await selectSource(result.source,result.path);}else localStorage.removeItem("labasad.lastDocument");
+  }).catch(e=>setUploadError(e.message)).finally(()=>setLibraryLoading(false));},[]);
   const [selection, setSelection] = useState(backendEnabled ? {id:"library",path:[] as string[],folder:true} : { id: "research", path: ["research"], folder: true });
   const [openFolders, setOpenFolders] = useState(new Set(["research", "fieldwork"]));
   const [searchOpen, setSearchOpen] = useState(false);
@@ -194,6 +198,7 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
     setSearchOpen(false);
     updateQuery("");
     if (searching && searchFromCompact) onExpandedChange(false);
+    if(backendEnabled)localStorage.setItem("labasad.lastDocument",source.id);
     onSelectSource(source);
   }
 
@@ -226,7 +231,20 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
     } finally {setUploading(false);}
   }
 
-  async function removeEntry(entry:LibraryEntry){if(!window.confirm("¿Eliminar "+("children" in entry?entry.name:entry.label)+"?"))return;try{await api(("/"+("children" in entry?"folders":"documents")+"/"+entry.id),"DELETE");await refreshLibrary();if(selection.path.includes(entry.id)){setSelection({id:"library",path:[],folder:true});onSelectSource({id:"empty",label:"Biblioteca",lang:"es",document:{title:"Selecciona un documento",authors:"",subtitle:"",sections:[]}});}}catch(e){setUploadError(String(e));}}
+  async function removeEntry(entry:LibraryEntry){if(!window.confirm("¿Eliminar "+("children" in entry?entry.name:entry.label)+"?"))return;try{await api(("/"+("children" in entry?"folders":"documents")+"/"+entry.id),"DELETE");await refreshLibrary();if(localStorage.getItem("labasad.lastDocument")===entry.id){localStorage.removeItem("labasad.lastDocument");onSelectSource({id:"empty",label:"Biblioteca",lang:"es",document:{title:"Selecciona un documento",authors:"",subtitle:"",sections:[]}});}if(selection.path.includes(entry.id)){setSelection({id:"library",path:[],folder:true});onSelectSource({id:"empty",label:"Biblioteca",lang:"es",document:{title:"Selecciona un documento",authors:"",subtitle:"",sections:[]}});}}catch(e){setUploadError(String(e));}}
+  const [editingEntry,setEditingEntry]=useState<{entry:LibraryEntry;name:string;parentId:string;authors:string}|null>(null);
+  const [editingBusy,setEditingBusy]=useState(false);
+  function allFolders(nodes:LibraryEntry[],prefix=""): {id:string;name:string}[]{return nodes.flatMap(entry=>"children" in entry?[{id:entry.id,name:prefix+entry.name},...allFolders(entry.children,prefix+entry.name+" / ")]:[]);}
+  function editEntry(entry:LibraryEntry,parentId:string|null){setEditingEntry({entry,name:"children" in entry?entry.name:entry.label,parentId:parentId??"",authors:"children" in entry?"":entry.document.authors});}
+  async function saveEntry(event:React.FormEvent){event.preventDefault();if(!editingEntry||editingBusy)return;setEditingBusy(true);setUploadError("");const {entry,name,parentId,authors}=editingEntry,folder="children" in entry;try{
+    await api("/"+(folder?"folders":"documents")+"/"+entry.id,"PATCH",folder?{name,parentId:parentId||null}:{title:name,folderId:parentId||null,authors});
+    const result=await refreshLibrary();
+    const find=(nodes:LibraryEntry[],id:string,path:string[]=[]):{entry:LibraryEntry;path:string[]}|null=>{for(const node of nodes){if(node.id===id)return {entry:node,path};if("children" in node){const hit=find(node.children,id,[...path,node.id]);if(hit)return hit;}}return null;};
+    const active=localStorage.getItem("labasad.lastDocument");const hit=active?find(result,active):null;
+    if(hit&&! ("children" in hit.entry)){setOpenFolders(current=>new Set([...current,...hit.path]));await selectSource(hit.entry,hit.path);}
+    else setSelection({id:"library",path:[],folder:true});
+    setEditingEntry(null);
+  }catch(e){setUploadError(String(e));}finally{setEditingBusy(false);}}
   function renderFolderForm(siblings: LibraryEntry[]) {
     return (
       <form className="library-new-folder" onSubmit={(event) => createFolder(event, siblings)}
@@ -269,7 +287,7 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
               aria-current={selected || undefined} title={entry.label}
               onClick={() => selectSource(entry, path)}>
               <span>{entry.label}</span>
-            </Button>{backendEnabled&&expanded&&<button type="button" className="action" onClick={()=>removeEntry(entry)} aria-label={"Eliminar "+entry.label}>Eliminar</button>}
+            </Button>{backendEnabled&&expanded&&<button type="button" className="action" onClick={()=>removeEntry(entry)} aria-label={"Eliminar "+entry.label}>Eliminar</button>}{backendEnabled&&expanded&&<button type="button" className="action" onClick={()=>editEntry(entry,path.at(-1)??null)}>Editar</button>}
           </li>
         );
       }
@@ -287,7 +305,7 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
               <img src={open ? (path.length ? nestedOpenIcon : openFolderIcon) : folderIcon} alt="" />
               {expanded && <span>{entry.name}</span>}
             </Button>
-            {backendEnabled&&expanded&&<button type="button" className="action" onClick={()=>removeEntry(entry)} aria-label={"Eliminar "+entry.name}>Eliminar</button>}
+            {backendEnabled&&expanded&&<button type="button" className="action" onClick={()=>removeEntry(entry)} aria-label={"Eliminar "+entry.name}>Eliminar</button>}{backendEnabled&&expanded&&<button type="button" className="action" onClick={()=>editEntry(entry,path.at(-1)??null)}>Editar</button>}
             {expanded && (
               <Button type="button" variant="ghost" className="library-icon library-disclosure"
                 aria-expanded={open} aria-label={`${open ? "Contraer" : "Desplegar"} ${entry.name}`}
@@ -370,6 +388,7 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
           <input ref={fileInput} type="file" accept={backendEnabled?".pdf,.txt,.md,application/pdf,text/plain,text/markdown":".txt,.md,text/plain,text/markdown"} hidden onChange={uploadFile} />
         </div>
         {expanded && uploadError && <p className="library-empty" role="alert">{uploadError} {backendEnabled&&<button onClick={()=>{setUploadError("");refreshLibrary().catch(e=>setUploadError(e.message));}}>Reintentar</button>}</p>}
+        {expanded&&editingEntry&&<form className="ask-anything" onSubmit={saveEntry}><label>Nombre<input required maxLength={250} value={editingEntry.name} onChange={e=>setEditingEntry({...editingEntry,name:e.target.value})}/></label>{!("children" in editingEntry.entry)&&<label>Autores<input maxLength={500} value={editingEntry.authors} onChange={e=>setEditingEntry({...editingEntry,authors:e.target.value})}/></label>}<label>Mover a<select value={editingEntry.parentId} onChange={e=>setEditingEntry({...editingEntry,parentId:e.target.value})}><option value="">Biblioteca</option>{allFolders(entries).filter(x=>x.id!==editingEntry.entry.id&&(!("children" in editingEntry.entry)||!allFolders(editingEntry.entry.children).some(f=>f.id===x.id))).map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label><Button type="submit" disabled={editingBusy||!editingEntry.name.trim()}>Guardar</Button><Button type="button" variant="ghost" disabled={editingBusy} onClick={()=>setEditingEntry(null)}>Cancelar</Button></form>}
         <nav className="library-scroll" aria-label="Archivos y carpetas">
           {expanded && creation?.parentId === null && renderFolderForm(entries)}
           {libraryLoading||uploading ? <p role="status" className="library-empty">{uploading?"Procesando archivo…":"Cargando biblioteca…"}</p> : rows.length ? <ul className="library-tree">{rows}</ul>

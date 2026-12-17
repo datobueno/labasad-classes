@@ -32,10 +32,13 @@ function Reader() {
   const [loading,setLoading]=useState(false);
   const [offsets,setOffsets]=useState<{startOffset:number;endOffset:number;page:number}|null>(null);
   const [newQuestion,setNewQuestion]=useState("");
+  const [contextIds,setContextIds]=useState<string[]>([]);
+  const [researchSelection,setResearchSelection]=useState("");
+  const [mutating,setMutating]=useState(false);
   const activeSource=useRef(source.id);activeSource.current=source.id;
   async function loadAnnotations(id:string,signal?:AbortSignal){const [h,q]=await Promise.all([api<HighlightRecord[]>("/documents/"+id+"/highlights","GET",undefined,signal),api<QuestionRecord[]>("/documents/"+id+"/questions","GET",undefined,signal)]);if(activeSource.current===id&&!signal?.aborted){setRemoteHighlights(h);setQuestions(q);}}
-  useEffect(()=>{setRemoteHighlights([]);setQuestions([]);setError("");if(!source.remote)return;const controller=new AbortController();setLoading(true);loadAnnotations(source.id,controller.signal).catch(e=>{if(!controller.signal.aborted)setError(String(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[source.id]);
-  async function mutateHighlight(id:string,patch?:unknown){const documentId=source.id;try{await api("/highlights/"+id,patch?"PATCH":"DELETE",patch);await loadAnnotations(documentId);}catch(e){if(activeSource.current===documentId)setError(String(e));}}
+  useEffect(()=>{setRemoteHighlights([]);setQuestions([]);setError("");setContextIds([]);setResearchSelection("");setNewQuestion("");setLoading(false);if(!source.remote)return;const controller=new AbortController();setLoading(true);loadAnnotations(source.id,controller.signal).catch(e=>{if(!controller.signal.aborted)setError(String(e));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});return()=>controller.abort();},[source.id]);
+  async function mutateHighlight(id:string,patch?:unknown){const documentId=source.id;setMutating(true);try{await api("/highlights/"+id,patch?"PATCH":"DELETE",patch);await loadAnnotations(documentId);if(!patch&&activeSource.current===documentId)setContextIds(ids=>ids.filter(x=>x!==id));return true;}catch(e){if(activeSource.current===documentId)setError(String(e));return false;}finally{setMutating(false);}}
   function renderPage(page:import("./api").Page){const list=remoteHighlights.filter(h=>h.startOffset<page.startOffset+page.text.length&&h.endOffset>page.startOffset);const bounds=[...new Set([0,page.text.length,...list.flatMap(h=>[Math.max(0,h.startOffset-page.startOffset),Math.min(page.text.length,h.endOffset-page.startOffset)])])].sort((a,b)=>a-b);return bounds.slice(0,-1).map((start,i)=>{const end=bounds[i+1],text=page.text.slice(start,end),h=list.find(h=>h.startOffset<=start+page.startOffset&&h.endOffset>=end+page.startOffset);return h?<mark key={start} style={{background:h.color}}>{text}</mark>:<React.Fragment key={start}>{text}</React.Fragment>;});}
   const reader = useRef<HTMLElement>(null);
   const { document: reading } = source;
@@ -49,13 +52,17 @@ function Reader() {
         reader.current?.contains(selection.anchorNode) && reader.current.contains(selection.focusNode)
       ) {
         const range=selection.rangeCount?selection.getRangeAt(0):null;
-        const node=range?.startContainer;
-        const el=node?.nodeType===Node.ELEMENT_NODE?node as Element:node?.parentElement;
-        const page=el?.closest<HTMLElement>("[data-page-offset]");
-        if(page&&range&&page.contains(range.endContainer)){
-          const before=range.cloneRange();before.selectNodeContents(page);before.setEnd(range.startContainer,range.startOffset);
-          const text=range.toString();const start=Number(page.dataset.pageOffset)+before.toString().length;
-          setPassage(text);setOffsets(text.trim()?{startOffset:start,endOffset:start+text.length,page:Number(page.dataset.page)}:null);
+        function position(node:Node,offset:number){
+          const el=node.nodeType===Node.ELEMENT_NODE?node as Element:node.parentElement;
+          const page=el?.closest<HTMLElement>("[data-page-offset]");
+          if(!page)return null;
+          const before=document.createRange();before.selectNodeContents(page);before.setEnd(node,offset);
+          return {offset:Number(page.dataset.pageOffset)+before.toString().length,page:Number(page.dataset.page)};
+        }
+        const start=range&&position(range.startContainer,range.startOffset),end=range&&position(range.endContainer,range.endOffset);
+        if(start&&end&&source.pages&&end.offset>start.offset){
+          const text=source.pages.map(p=>p.text).join("\n\n").slice(start.offset,end.offset);
+          setPassage(text);setOffsets(text.trim()?{startOffset:start.offset,endOffset:end.offset,page:start.page}:null);
         }else{setOffsets(null);setPassage(selection.toString().trim());}
       } else {
         setPassage("");setOffsets(null);
@@ -64,10 +71,11 @@ function Reader() {
 
     document.addEventListener("selectionchange", readSelection);
     return () => document.removeEventListener("selectionchange", readSelection);
-  }, []);
+  }, [source]);
 
   function selectSource(nextSource: LibrarySource) {
     setSource(nextSource);
+    setOffsets(null);
     setPassage("");
     window.getSelection()?.removeAllRanges();
     if (reader.current) reader.current.scrollTop = 0;
@@ -106,6 +114,7 @@ function Reader() {
               Añadir subrayado
             </button>
           )}
+          {source.remote&&offsets&&passage&&<button type="button" className="action" onMouseDown={e=>e.preventDefault()} onClick={()=>{setResearchSelection(passage.slice(0,12000));setHighlightsOpen(true);}}>Usar selección en Ask anything</button>}
           {source.remote&&<details className="document-actions"><summary className="reader-icon" aria-label="Opciones de la fuente"><Ellipsis size={22}/></summary><a href={apiBase+"/documents/"+source.id+"/file"} target="_blank" rel="noopener">Abrir original</a></details>}
           {source.id === exampleSource.id && <details className="document-actions">
             <summary className="reader-icon" aria-label="Opciones de la fuente"><Ellipsis size={22} /></summary>
@@ -145,9 +154,10 @@ function Reader() {
 
         <aside id="reader-highlights" className="reader-highlights" aria-label="Listado de subrayados" hidden={!highlightsOpen}>
           {source.remote?<div className="reader-source-highlights">
-            <ListaSubrayados subrayados={remoteHighlights.map(h=>({id:h.id,pagina:h.page??1,textoOriginal:"«"+h.selectedText+"»",favoriteValue:h.isFavorite,linkedQuestionIds:h.questionIds,preguntas:questions.map(q=>({id:q.id,texto:q.content})),onFavoriteChange:(value:boolean)=>mutateHighlight(h.id,{isFavorite:value}),onQuestionsChange:(ids:string[])=>mutateHighlight(h.id,{questionIds:ids}),onDelete:()=>mutateHighlight(h.id)}))} carga={loading?{etiqueta:"Cargando…",indicador:true}:undefined} error={error?{mensaje:error,reintentar:()=>{setError("");loadAnnotations(source.id).catch(e=>setError(String(e)));}}:undefined}/>
+            <ListaSubrayados subrayados={remoteHighlights.map(h=>({id:h.id,pagina:h.page??1,textoOriginal:"«"+h.selectedText+"»",favoriteValue:h.isFavorite,linkedQuestionIds:h.questionIds,noteValue:h.note,colorValue:h.color,contextSelected:contextIds.includes(h.id),onContextChange:(value:boolean)=>setContextIds(ids=>value?[...new Set([...ids,h.id])].slice(0,20):ids.filter(x=>x!==h.id)),onEdit:(patch:{note:string;color:string})=>mutateHighlight(h.id,patch),guardandoPreguntas:mutating,preguntas:questions.map(q=>({id:q.id,texto:q.content})),onFavoriteChange:(value:boolean)=>mutateHighlight(h.id,{isFavorite:value}),onQuestionsChange:(ids:string[])=>mutateHighlight(h.id,{questionIds:ids}),onDelete:()=>mutateHighlight(h.id)}))} carga={loading?{etiqueta:"Cargando…",indicador:true}:undefined} error={error?{mensaje:error,reintentar:()=>{setError("");loadAnnotations(source.id).catch(e=>setError(String(e)));}}:undefined}/>
             <form className="ask-anything" onSubmit={async e=>{e.preventDefault();const id=source.id;try{await api("/documents/"+id+"/questions","POST",{content:newQuestion});await loadAnnotations(id);setNewQuestion("");}catch(e){setError(String(e));}}}><label>Pregunta de trabajo<input value={newQuestion} onChange={e=>setNewQuestion(e.target.value)} required maxLength={4000}/></label><button className="action" type="submit">Crear pregunta</button></form>
-            <AskAnything key={source.id} documentId={source.id} selectedText={offsets?passage:""}/>
+            {questions.length>0&&<section className="ask-anything"><h2>Preguntas de trabajo</h2>{questions.map(q=><div key={q.id}><p>{q.content}</p><button className="action" onClick={async()=>{const content=window.prompt("Editar pregunta",q.content);if(content?.trim())try{await api("/questions/"+q.id,"PATCH",{content});await loadAnnotations(source.id);}catch(e){setError(String(e));}}}>Editar</button><button className="action" onClick={async()=>{if(window.confirm("¿Eliminar pregunta y sus vínculos?"))try{await api("/questions/"+q.id,"DELETE");await loadAnnotations(source.id);}catch(e){setError(String(e));}}}>Eliminar</button></div>)}</section>}
+            <AskAnything key={source.id} documentId={source.id} selectedText={researchSelection} highlightIds={contextIds.filter(id=>remoteHighlights.some(h=>h.id===id))} clearSelection={()=>setResearchSelection("")}/>
           </div>:Object.entries({ ...highlightsBySource, [source.id]: highlights }).map(([id, entries]) => (
             <div key={id} className="reader-source-highlights" hidden={id !== source.id}>
               <ListaSubrayados subrayados={entries} />
