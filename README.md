@@ -15,3 +15,51 @@ npm run build
 ## GitHub Pages
 
 El build genera un sitio estático en `dist/`. El workflow **Deploy to GitHub Pages** se ejecuta manualmente cuando el repositorio tiene GitHub Actions configurado como fuente de Pages.
+
+
+## Backend local persistente (rama experimental)
+
+Requiere Node.js 22.13+ y npm. No desplegar públicamente: es un MVP de usuario único sin autenticación.
+
+```sh
+npm ci
+npm --prefix server install
+cp server/.env.example server/.env
+cp .env.example .env
+npm --prefix server run dev
+# En otra terminal:
+npm run dev -- --host localhost --port 5173 --strictPort
+```
+
+El backend se limita a 127.0.0.1:8787. El frontend debe abrirse en http://localhost:5173. Ajustar FRONTEND_ORIGIN si se cambia el origen local. Las migraciones SQL se aplican al arrancar. La base SQLite y archivos se guardan en data/ (fuera de Git); realizar copias con el servidor detenido. El build estático sin VITE_USE_BACKEND=true conserva los datos de demostración. No se debe compilar el despliegue de Pages con la configuración del backend local.
+
+### Investigación
+
+El modo mock es el predeterminado: no realiza llamadas externas ni inventa fuentes. Para habilitar llamadas reales, configurar RESEARCH_MODE=live, GROQ_API_KEY y FIRECRAWL_API_KEY únicamente en server/.env. Cada investigación requiere consentimiento de envío a GroqCloud y permiso separado para buscar en Firecrawl. El modelo recibe pregunta, un fragmento de hasta 32.000 caracteres del documento, selección, subrayados e historial reciente; no recibe el archivo binario. Firecrawl recibe consultas generadas y URLs públicas seleccionadas. No introducir documentos confidenciales. El filtro heurístico de consultas no garantiza anonimización.
+
+Límites: 3 consultas, 10 resultados por consulta, 5 extracciones, timeout y registro de tokens/llamadas. El código no activa servicios de pago. Verificar los límites de las cuentas externas por separado.
+
+### API
+
+Todas las mutaciones requieren X-Local-Client: labasad. El header es protección local adicional, no autenticación. Entradas JSON excepto POST /api/documents (multipart, campo file, opcionales title/authors/folderId). Respuestas JSON, 201 creación, 204 eliminación o vínculo, 400 validación, 403 origen/consentimiento, 404 recurso, 409 conflicto, 413 tamaño, 422 extracción, 429 cuota/límite, 502/504 proveedor. Errores: {error:{code,message}}.
+
+- GET /api/health
+- GET, POST /api/folders; PATCH, DELETE /api/folders/:id. Campos name,parentId; solo se eliminan carpetas vacías.
+- GET, POST /api/documents; GET, PATCH, DELETE /api/documents/:id; GET /api/documents/:id/file y /content. PATCH title,authors,folderId. File soporta Range.
+- GET, POST /api/documents/:id/highlights; PATCH, DELETE /api/highlights/:id. POST selectedText,startOffset,endOffset,page opcional,color,note,isFavorite; PATCH admite también questionIds. Offsets UTF-16 sobre texto canónico devuelto en /content.
+- GET, POST /api/documents/:id/questions; PATCH, DELETE /api/questions/:id. Campo content.
+- PUT, DELETE /api/highlights/:id/questions/:questionId.
+- GET, POST /api/documents/:id/conversations; GET /api/conversations/:id/messages.
+- POST /api/research: question,documentId,conversationId opcional,selectedText,highlightIds,allowExternal,allowWeb. Devuelve status,mode,conversationId,answer,queries,sources,usage.
+
+Al borrar un documento se eliminan sus anotaciones, preguntas, conversaciones y fuentes por cascada. El archivo se mueve temporalmente antes del borrado. Una interrupción abrupta puede dejar archivos .deleting u originales huérfanos; se requiere reconciliación manual en esta versión. Los PDFs escaneados sin texto conservan el original; no hay OCR. El lector usa texto extraído por página y enlace al PDF original, no reconstruye el layout gráfico.
+
+### Verificación
+
+```sh
+npm --prefix server run check
+npm --prefix server test
+npm run build
+```
+
+Las pruebas usan SQLite temporal y proveedor mock. Pendiente verificar ejecución real, contratos live, compatibilidad visual con Figma, recuperar el último documento abierto, UI de mover/renombrar, notas y colores, y selección entre páginas. No se modifica el workflow de Pages.

@@ -16,6 +16,11 @@ type SubrayadoProps = {
   estado?: Estado;
   pagina?: number;
   guardandoPreguntas?: boolean;
+  favoriteValue?: boolean;
+  linkedQuestionIds?: string[];
+  onFavoriteChange?: (value:boolean)=>void;
+  onQuestionsChange?: (ids:string[])=>void;
+  onDelete?: ()=>void;
   textoOriginal?: string;
   preguntas?: readonly { id: string; texto: string }[];
 };
@@ -41,13 +46,16 @@ export function Subrayado({
   estado = "Con fuente",
   pagina = 24,
   guardandoPreguntas = false,
+  favoriteValue,linkedQuestionIds,onFavoriteChange,onQuestionsChange,onDelete,
   textoOriginal = "«Recordar una idea no implica recordar las palabras con las que fue expresada.»",
   preguntas = preguntasDeEjemplo,
 }: SubrayadoProps) {
-  const [favorito, setFavorito] = useState(estado === "Favorito activo");
-  const [vinculos, setVinculos] = useState(
+  const [localFavorite, setFavorito] = useState(estado === "Favorito activo");
+  const [localLinks, setVinculos] = useState(
     () => new Set(estado === "Añadido a una pregunta" ? preguntas.slice(0, 2).map(({ id }) => id) : []),
   );
+  const favorito=favoriteValue??localFavorite;
+  const vinculos=linkedQuestionIds===undefined?localLinks:new Set(linkedQuestionIds);
   const [seleccion, setSeleccion] = useState(vinculos);
   const [abierto, setAbierto] = useState(false);
   const [busqueda, setBusqueda] = useState("");
@@ -191,7 +199,7 @@ export function Subrayado({
                     Cancelar
                   </Button>
                   <Button type="button" size="sm" className="action action-primary" onClick={() => {
-                    setVinculos(seleccion);
+                    if(onQuestionsChange)onQuestionsChange([...seleccion]);else setVinculos(seleccion);
                     closeSelector();
                   }}>
                     Aplicar
@@ -207,12 +215,13 @@ export function Subrayado({
             className="action favorite"
             aria-label={favorito ? "Quitar de favoritos" : "Añadir a favoritos"}
             aria-pressed={favorito}
-            onClick={() => setFavorito((current) => !current)}
+            onClick={() => onFavoriteChange?onFavoriteChange(!favorito):setFavorito((current) => !current)}
           >
             <span className="icon-slot" aria-hidden="true">
               <img src={favorito ? `${import.meta.env.BASE_URL}assets/favorite.svg` : `${import.meta.env.BASE_URL}assets/star.svg`} alt="" className={favorito ? undefined : "scale-icon"} />
             </span>
           </Button>
+          {onDelete&&<Button type="button" variant="ghost" size="sm" className="action" onClick={onDelete}>Eliminar</Button>}
         </div>
       </header>
       <blockquote>{textoOriginal}</blockquote>
