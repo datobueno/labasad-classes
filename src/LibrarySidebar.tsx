@@ -2,7 +2,7 @@ import { api, backendEnabled, loadSource, type DocumentRecord, type FolderRecord
 import { importRemoteFiles } from "./library-upload";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./make/components/ui/button";
-import { demoLibrary, type LibraryEntry, type LibraryFolder, type LibrarySource } from "./library-demo";
+import { demoLibrary, walkthrough, type LibraryEntry, type LibraryFolder, type LibrarySource } from "./library-demo";
 import { importLibraryFiles } from "./library-upload";
 import avatar from "./assets/sidebar/avatar.png";
 import panelIcon from "./assets/sidebar/panel-left.svg";
@@ -69,13 +69,17 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource }: L
   const [libraryLoading,setLibraryLoading]=useState(backendEnabled);
   async function refreshLibrary(){
     const [folders,docs]=await Promise.all([api<FolderRecord[]>("/folders"),api<DocumentRecord[]>("/documents")]);
-    function tree(parent:string|null):LibraryEntry[]{return [...folders.filter(f=>f.parentId===parent).map(f=>({id:f.id,name:f.name,children:tree(f.id)})),...docs.filter(d=>d.folderId===parent).map(d=>({id:d.id,label:d.title,lang:"es" as const,remote:true,document:{title:d.title,authors:d.authors,subtitle:"",sections:[]}}))];}
+    function tree(parent:string|null):LibraryEntry[]{return [...folders.filter(f=>f.parentId===parent).map(f=>({id:f.id,name:f.name,children:tree(f.id)})),...docs.filter(d=>d.folderId===parent).map(d=>({id:d.id,label:d.id===walkthrough.initialDocumentId&&d.title==="Who am AI?"?"Material de lectura":d.title,lang:"es" as const,remote:true,document:{title:d.title,authors:d.authors,subtitle:"",sections:[]}}))];}
     const result=tree(null);setEntries(result);return result;
   }
   useEffect(()=>{if(backendEnabled)refreshLibrary().then(async items=>{
-    const last=localStorage.getItem("labasad.lastDocument");if(!last)return;
+    const last=localStorage.getItem("labasad.lastDocument") ?? walkthrough.initialDocumentId;
     const find=(nodes:LibraryEntry[],path:string[]=[]):{source:LibrarySource;path:string[]}|null=>{for(const entry of nodes){if("children" in entry){const result=find(entry.children,[...path,entry.id]);if(result)return result;}else if(entry.id===last)return {source:entry,path};}return null;};
-    const result=find(items);if(result){setOpenFolders(current=>new Set([...current,...result.path]));await selectSource(result.source,result.path);}else localStorage.removeItem("labasad.lastDocument");
+    const result=find(items);
+    const welcomeFolders = items.filter((entry): entry is LibraryFolder => "children" in entry && entry.name === "Investigación");
+    const welcomeIds = welcomeFolders.flatMap(folder => [folder.id, ...folder.children.filter((entry): entry is LibraryFolder => "children" in entry && entry.name === "Lecturas").map(folder => folder.id)]);
+    setOpenFolders(current => new Set([...current, ...welcomeIds]));
+    if(result){setOpenFolders(current=>new Set([...current,...result.path]));await selectSource(result.source,result.path);}else localStorage.removeItem("labasad.lastDocument");
   }).catch(e=>setUploadError(e.message)).finally(()=>setLibraryLoading(false));},[]);
   const [selection, setSelection] = useState(backendEnabled ? { id: "library", path: [] as string[], folder: true } : { id: "research", path: ["research"], folder: true });
   const [openFolders, setOpenFolders] = useState(new Set(["research", "fieldwork"]));

@@ -39,3 +39,13 @@ mock/live y los permisos de envío externo del backend.
 Con el backend local en modo `mock`, la comprobación de integración se ejecuta
 con `node scripts/verify-backend.mjs`. Crea una carpeta de prueba única y limpia
 solo sus propios registros al terminar.
+
+## Estado inicial del walkthrough
+
+La biblioteca de bienvenida y sus seis subrayados proceden de `src/walkthrough.json`.
+Incluye Investigación, Proyectos, Referencias, Archivo y Recursos, con lecturas
+y ejemplos de favoritos, notas y preguntas vinculadas. Los pasajes se corresponden
+con el texto del documento de ejemplo. En la rama del backend, el arranque añade
+estos datos una sola vez y conserva los documentos existentes. Un marcador en
+`data/walkthrough-v1.json` evita recrearlos después de editarlos o eliminarlos.
+Sin un último documento abierto, se muestra Material de lectura.

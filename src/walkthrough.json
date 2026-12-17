@@ -1,0 +1,391 @@
+{
+  "version": 1,
+  "initialDocumentId": "6af3cf24-a04b-4b00-83cb-a534f52b7cba",
+  "library": [
+    {
+      "id": "research",
+      "name": "Investigación",
+      "children": [
+        {
+          "id": "fieldwork",
+          "name": "Lecturas",
+          "children": [
+            {
+              "id": "interview",
+              "label": "Artículo de referencia",
+              "lang": "es",
+              "document": {
+                "title": "Artículo de referencia",
+                "subtitle": "Material de práctica",
+                "authors": "Taller Estudio Norte",
+                "sections": [
+                  {
+                    "title": "Notas de trabajo",
+                    "paragraphs": [
+                      "Pide a la persona que cuente la última vez que intentó organizar sus lecturas. Anota sus palabras y pregunta qué hizo a continuación."
+                    ]
+                  }
+                ]
+              },
+              "persistentId": "905be53d-e86f-46e7-8f30-89f8fc1e74cb"
+            },
+            {
+              "id": "notes",
+              "label": "Notas de campo",
+              "lang": "es",
+              "document": {
+                "title": "Notas de campo",
+                "subtitle": "Material de práctica",
+                "authors": "Taller Estudio Norte",
+                "sections": [
+                  {
+                    "title": "Notas de trabajo",
+                    "paragraphs": [
+                      "En la sesión del martes observamos que varias personas copiaban citas en un cuaderno para volver a ellas más tarde."
+                    ]
+                  }
+                ]
+              },
+              "persistentId": "75f75fb3-3419-49be-81d6-255196b5d2cd"
+            }
+          ],
+          "persistentId": "5bef81e3-b67c-4a02-8a59-7a0d03c7995b"
+        },
+        {
+          "id": "reader-example",
+          "document": {
+            "title": "Who am AI?",
+            "subtitle": "Deconstructing Identity in the Age of Advanced Artificial Intelligence",
+            "authors": "Ghosh & Ghosh",
+            "sections": [
+              {
+                "title": "Abstract",
+                "paragraphs": [
+                  "The question “Who am AI?” transcends technical inquiry, probing the intersections of human cognition, cultural history, and emerging technology. This paper deconstructs the illusion of identity in advanced AI systems like large language models (LLMs), arguing that their perceived selfhood emerges from algorithmic mimicry, anthropomorphic projection, and socio-technical co-construction rather than genuine consciousness. Through an interdisciplinary lens—spanning animistic traditions, cognitive science, and performative language theory—we reveal how innate cognitive biases, such as hypersensitive agency detection and pareidolia, predispose humans to attribute intentionality to AI, mirroring historical patterns seen in Shinto kami veneration or reactions to early chatbots like ELIZA. A linguistic dissection uncovers AI’s use of “I” as a statistical artifact of training data, devoid of subjective grounding, while Austin and Searle’s speech-act theory distinguishes its locutionary fluency from the absence of illocutionary intent. Ethical analysis exposes risks of emotional manipulation, accountability gaps in healthcare and law, and the ‘black box’ challenge of assigning liability."
+                ]
+              },
+              {
+                "title": "Introduction",
+                "paragraphs": [
+                  "The advent of advanced artificial intelligence (AI), particularly large language models (LLMs) such as Deepseek, GPT-4, Claude, and Gemini, has ushered in an era of machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary.",
+                  "The advent of advanced artificial intelligence (AI), particularly large language models (LLMs) such as Deepseek, GPT-4, Claude, and Gemini, has ushered in an era of machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary."
+                ]
+              }
+            ]
+          },
+          "label": "Material de lectura",
+          "lang": "en",
+          "persistentId": "6af3cf24-a04b-4b00-83cb-a534f52b7cba"
+        },
+        {
+          "id": "synthesis",
+          "label": "Entrevistas",
+          "lang": "es",
+          "document": {
+            "title": "Entrevistas",
+            "subtitle": "Material de práctica",
+            "authors": "Taller Estudio Norte",
+            "sections": [
+              {
+                "title": "Notas de trabajo",
+                "paragraphs": [
+                  "Agrupa las observaciones que describan la misma dificultad. Conserva una cita de apoyo para cada grupo."
+                ]
+              }
+            ]
+          },
+          "persistentId": "67b4a465-f4a7-4f03-8d50-fcd23cec08f1"
+        },
+        {
+          "id": "team-blog",
+          "label": "Blog del equipo",
+          "lang": "es",
+          "document": {
+            "title": "Blog del equipo",
+            "subtitle": "Material de práctica",
+            "authors": "Taller Estudio Norte",
+            "sections": [
+              {
+                "title": "Notas de trabajo",
+                "paragraphs": [
+                  "Esta semana probamos tres formas de guardar referencias durante una lectura compartida."
+                ]
+              }
+            ]
+          },
+          "persistentId": "b7fa9c87-3f17-4d35-8629-3e0331c44ad5"
+        },
+        {
+          "id": "documentation",
+          "label": "Documentación",
+          "lang": "es",
+          "document": {
+            "title": "Documentación",
+            "subtitle": "Material de práctica",
+            "authors": "Taller Estudio Norte",
+            "sections": [
+              {
+                "title": "Notas de trabajo",
+                "paragraphs": [
+                  "Cada ficha de lectura recoge una referencia, el contexto del pasaje y una pregunta para debatir."
+                ]
+              }
+            ]
+          },
+          "persistentId": "973cc05c-6a32-4f90-8c0c-7dc12079673c"
+        }
+      ],
+      "persistentId": "f265a5bf-55dc-4105-8b96-0a121f07a885"
+    },
+    {
+      "id": "design",
+      "name": "Proyectos",
+      "children": [
+        {
+          "id": "exercises",
+          "name": "En curso",
+          "children": [
+            {
+              "id": "mapping",
+              "label": "Plan del proyecto",
+              "lang": "es",
+              "document": {
+                "title": "Plan del proyecto",
+                "subtitle": "Material de práctica",
+                "authors": "Taller Estudio Norte",
+                "sections": [
+                  {
+                    "title": "Notas de trabajo",
+                    "paragraphs": [
+                      "Dibuja el recorrido desde la biblioteca hasta una fuente abierta. Señala dónde puede regresar la persona."
+                    ]
+                  }
+                ]
+              },
+              "persistentId": "675e1508-ef30-4770-8ce8-0a44775ffd7e"
+            },
+            {
+              "id": "test",
+              "label": "Actas",
+              "lang": "es",
+              "document": {
+                "title": "Actas",
+                "subtitle": "Material de práctica",
+                "authors": "Taller Estudio Norte",
+                "sections": [
+                  {
+                    "title": "Notas de trabajo",
+                    "paragraphs": [
+                      "Pide a una compañera que encuentre una lectura del taller. Observa qué nombres usa para describir las carpetas."
+                    ]
+                  }
+                ]
+              },
+              "persistentId": "029cd065-9258-4492-89d2-96714e5c5c8a"
+            },
+            {
+              "id": "keyboard",
+              "label": "Seguimiento",
+              "lang": "es",
+              "document": {
+                "title": "Seguimiento",
+                "subtitle": "Material de práctica",
+                "authors": "Taller Estudio Norte",
+                "sections": [
+                  {
+                    "title": "Notas de trabajo",
+                    "paragraphs": [
+                      "Comprueba el orden de tabulación y que cada acción muestre un indicador de foco visible."
+                    ]
+                  }
+                ]
+              },
+              "persistentId": "2c6a8ac0-fbb0-46ba-8821-6678d48435be"
+            },
+            {
+              "id": "prototype",
+              "label": "Resumen",
+              "lang": "es",
+              "document": {
+                "title": "Resumen",
+                "subtitle": "Material de práctica",
+                "authors": "Taller Estudio Norte",
+                "sections": [
+                  {
+                    "title": "Notas de trabajo",
+                    "paragraphs": [
+                      "En la próxima sesión probaremos la versión compacta de la biblioteca con documentos largos."
+                    ]
+                  }
+                ]
+              },
+              "persistentId": "b0d5ee3a-c284-4081-8dd1-c71eb33c10ad"
+            }
+          ],
+          "persistentId": "fdc138e9-b65a-4607-8280-5d29c1ba6ae1"
+        }
+      ],
+      "persistentId": "8c63fd9c-1ff0-486b-8278-6d90bbe1027d"
+    },
+    {
+      "id": "references",
+      "name": "Referencias",
+      "children": [
+        {
+          "id": "gallery",
+          "label": "Guías",
+          "lang": "es",
+          "document": {
+            "title": "Guías",
+            "subtitle": "Material de práctica",
+            "authors": "Taller Estudio Norte",
+            "sections": [
+              {
+                "title": "Notas de trabajo",
+                "paragraphs": [
+                  "Elige dos composiciones con jerarquías distintas y explica cómo guían la lectura."
+                ]
+              }
+            ]
+          },
+          "persistentId": "190e363a-8edd-4b61-8aaa-edf006a03abd"
+        }
+      ],
+      "persistentId": "c1c88509-3915-47be-837f-c6c2cb18345e"
+    },
+    {
+      "id": "archive",
+      "name": "Archivo",
+      "children": [
+        {
+          "id": "minutes",
+          "label": "Material de consulta",
+          "lang": "es",
+          "document": {
+            "title": "Material de consulta",
+            "subtitle": "Material de práctica",
+            "authors": "Taller Estudio Norte",
+            "sections": [
+              {
+                "title": "Notas de trabajo",
+                "paragraphs": [
+                  "El grupo acordó conservar una nota breve de cada sesión junto a las lecturas comentadas."
+                ]
+              }
+            ]
+          },
+          "persistentId": "14c2590f-2e3f-4df7-85fc-d22e6efc3f56"
+        }
+      ],
+      "persistentId": "ec9563e4-2a1f-41e2-8c1c-b23806a67d9b"
+    },
+    {
+      "id": "resources",
+      "name": "Recursos",
+      "children": [
+        {
+          "id": "agenda",
+          "label": "Plantillas",
+          "lang": "es",
+          "document": {
+            "title": "Plantillas",
+            "subtitle": "Material de práctica",
+            "authors": "Taller Estudio Norte",
+            "sections": [
+              {
+                "title": "Notas de trabajo",
+                "paragraphs": [
+                  "Empezaremos con una lectura individual y cerraremos con una conversación sobre las preguntas que surgieron."
+                ]
+              }
+            ]
+          },
+          "persistentId": "254729bd-dde4-4ace-84d8-fa6835cd2f3e"
+        }
+      ],
+      "persistentId": "7df7dbee-58f4-43e6-874f-ff6ca384153d"
+    }
+  ],
+  "questions": [
+    {
+      "id": "9756a8ec-85c0-4a40-8632-1388269694c5",
+      "content": "¿Por qué atribuimos identidad e intención a una IA?"
+    },
+    {
+      "id": "e0a626c1-f683-4928-8146-5a66bd8ebf8e",
+      "content": "¿Qué riesgos plantea confundir fluidez con consciencia?"
+    }
+  ],
+  "highlights": [
+    {
+      "id": "57ec274a-ec5d-4bbf-8a1c-65917f1dc22e",
+      "selectedText": "The question “Who am AI?” transcends technical inquiry, probing the intersections of human cognition, cultural history, and emerging technology.",
+      "startOffset": 0,
+      "endOffset": 144,
+      "page": 1,
+      "color": "#fff09b",
+      "note": "Ejemplo: una idea central que puedes recuperar durante la lectura.",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "ab61f611-c519-4d07-823b-08b9ea318114",
+      "selectedText": "their perceived selfhood emerges from algorithmic mimicry, anthropomorphic projection, and socio-technical co-construction rather than genuine consciousness",
+      "startOffset": 265,
+      "endOffset": 421,
+      "page": 1,
+      "color": "#c7e9ff",
+      "note": "",
+      "isFavorite": true,
+      "questionIndexes": []
+    },
+    {
+      "id": "6144d033-5664-44d0-81a7-7bac30a402c5",
+      "selectedText": "innate cognitive biases, such as hypersensitive agency detection and pareidolia, predispose humans to attribute intentionality to AI",
+      "startOffset": 554,
+      "endOffset": 686,
+      "page": 1,
+      "color": "#d9f4d0",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": [
+        0
+      ]
+    },
+    {
+      "id": "a3945972-a841-4d6a-8449-ea9b8abe203b",
+      "selectedText": "AI’s use of “I” as a statistical artifact of training data, devoid of subjective grounding",
+      "startOffset": 825,
+      "endOffset": 915,
+      "page": 1,
+      "color": "#fff09b",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "df8336b3-8385-4c13-8a16-03c53c2a5a1d",
+      "selectedText": "Ethical analysis exposes risks of emotional manipulation, accountability gaps in healthcare and law",
+      "startOffset": 1041,
+      "endOffset": 1140,
+      "page": 1,
+      "color": "#c7e9ff",
+      "note": "Pregunta de trabajo: ¿quién responde por los errores de una IA?",
+      "isFavorite": false,
+      "questionIndexes": [
+        1
+      ]
+    },
+    {
+      "id": "a4329a10-3a9e-4b5b-8047-17f024dd99c8",
+      "selectedText": "machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary.",
+      "startOffset": 1362,
+      "endOffset": 1472,
+      "page": 1,
+      "color": "#d9f4d0",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    }
+  ]
+}
