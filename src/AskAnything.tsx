@@ -1,41 +1,121 @@
-import React,{useEffect,useRef,useState} from "react";
-import {api,type MessageRecord,type SourceRecord} from "./api";
-import {Button} from "./make/components/ui/button";
-import {ArrowUp,LoaderCircle,Check} from "lucide-react";
-export function AskAnything({documentId,selectedText,highlightIds,clearSelection}:{documentId:string;selectedText:string;highlightIds:string[];clearSelection:()=>void}){
-  const [question,setQuestion]=useState("");
-  const [allowExternal,setAllowExternal]=useState(false);
-  const [allowWeb,setAllowWeb]=useState(false);
-  const [conversationId,setConversationId]=useState<string|null>(null);
-  const [conversations,setConversations]=useState<{id:string}[]>([]);
-  const [messages,setMessages]=useState<MessageRecord[]>([]);
-  const [pending,setPending]=useState(false);
-  const [error,setError]=useState("");
-  const [mode,setMode]=useState("");
-  const [online,setOnline]=useState(navigator.onLine);
-  const [success,setSuccess]=useState(false);
-  const active=useRef<AbortController|null>(null);
-  const draft=useRef<HTMLTextAreaElement>(null);
-  useEffect(()=>{const update=()=>setOnline(navigator.onLine);window.addEventListener("online",update);window.addEventListener("offline",update);return()=>{window.removeEventListener("online",update);window.removeEventListener("offline",update);active.current?.abort();};},[]);
-  useEffect(()=>{if(draft.current){draft.current.style.height="20px";draft.current.style.height=Math.min(100,draft.current.scrollHeight)+"px";}},[question]);
-  useEffect(()=>{const c=new AbortController();Promise.all([api<{id:string}[]>("/documents/"+documentId+"/conversations","GET",undefined,c.signal),api<{mode:string}>("/health","GET",undefined,c.signal)]).then(async([list,health])=>{if(c.signal.aborted)return;setConversations(list);setMode(health.mode);if(list[0]){const history=await api<MessageRecord[]>("/conversations/"+list[0].id+"/messages","GET",undefined,c.signal);if(!c.signal.aborted){setConversationId(list[0].id);setMessages(history);}}}).catch(e=>{if(!c.signal.aborted)setError(String(e));});return()=>c.abort();},[documentId]);
-  async function submit(e:React.FormEvent){e.preventDefault();if(!question.trim()||pending||active.current||!online||!mode||(mode==="live"&&!allowExternal))return;const c=new AbortController();active.current=c;setPending(true);setSuccess(false);setError("");try{
-    const r=await api<{conversationId:string;answer:string;sources:SourceRecord[]}>("/research","POST",{question,documentId,conversationId,selectedText,highlightIds,allowExternal,allowWeb},c.signal);
-    setConversationId(r.conversationId);setQuestion("");setSuccess(true);
-    setMessages(await api<MessageRecord[]>("/conversations/"+r.conversationId+"/messages"));setConversations(await api("/documents/"+documentId+"/conversations"));
-  }catch(e){setError(c.signal.aborted?"Investigación cancelada.":String(e));}finally{active.current=null;setPending(false);}}
-  return <section className="ask-anything" aria-label="Ask anything">
-    <h2>Ask anything</h2>
-    <label>Conversación <select disabled={pending} value={conversationId??""} onChange={async e=>{const id=e.target.value||null;setConversationId(id);setMessages([]);if(id)try{setMessages(await api("/conversations/"+id+"/messages"));}catch(e){setError(String(e));}}}><option value="">Nueva conversación</option>{conversations.map((c,i)=><option key={c.id} value={c.id}>Conversación {conversations.length-i}</option>)}</select></label>
-    {mode==="mock"&&<p role="status">Modo de prueba: sin consultas externas.</p>}
-    <div aria-live="polite">{messages.map(m=><div key={m.id} className="ask-message"><strong>{m.role==="user"?"Tú":"Respuesta"}</strong><p style={{whiteSpace:"pre-wrap"}}>{m.content}</p>{m.research?.status==="failed"&&<p>Investigación no completada.</p>}{m.role==="assistant"&&m.research?.sources.map((s,i)=><p key={s.id}><a href={s.url} target="_blank" rel="noopener noreferrer">[{i+1}] {s.title}</a></p>)}</div>)}</div>
-    <form onSubmit={submit} aria-busy={pending}>
-      {selectedText&&<div className="ask-context"><strong>Selección:</strong> {selectedText.slice(0,150)} <button type="button" className="action" onClick={clearSelection}>Quitar</button></div>}{highlightIds.length>0&&<p>{highlightIds.length} subrayados como contexto.</p>}
-      {mode!=="mock"&&<label><input type="checkbox" checked={allowExternal} onChange={e=>{setAllowExternal(e.target.checked);if(!e.target.checked)setAllowWeb(false);}}/> Permitir enviar la pregunta, hasta 32.000 caracteres del documento, selección, subrayados e historial reciente a GroqCloud.</label>}
-      <label><input type="checkbox" checked={allowWeb} disabled={mode!=="mock"&&!allowExternal} onChange={e=>setAllowWeb(e.target.checked)}/> Permitir búsquedas públicas generadas en Firecrawl.</label>
-      <div className="ask-field" data-error={!!error}><textarea ref={draft} aria-label="Ask anything" aria-describedby="ask-status" placeholder="Ask anything" value={question} onChange={e=>{setQuestion(e.target.value);setSuccess(false);setError("");}} maxLength={4000} rows={1} required readOnly={pending} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.form?.requestSubmit();}}}/><button type="submit" className="ask-send" aria-label="Enviar pregunta" disabled={pending||!question.trim()||!online||!mode||(mode==="live"&&!allowExternal)}><span>{pending?<LoaderCircle className="ask-spinner" size={20}/>:success?<Check size={20}/>:<ArrowUp size={20}/>}</span></button></div>
-      <div id="ask-status" role="status">{pending?"Investigando…":!online?"Sin conexión. El borrador se conserva.":success?"Respuesta guardada.":""}</div>{pending&&<Button type="button" className="action" onClick={()=>active.current?.abort()}>Cancelar</Button>}
-      {error&&<p role="alert">{error}</p>}
-    </form>
+import React, { useEffect, useRef, useState } from "react";
+import { api, type MessageRecord, type SourceRecord } from "./api";
+import { ReaderComposer } from "./ReaderComposer";
+import { Button } from "./make/components/ui/button";
+
+type AskAnythingProps = {
+  documentId: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  selectedText: string;
+  highlightIds: string[];
+  clearSelection: () => void;
+};
+
+export function AskAnything({ documentId, value, onValueChange, selectedText, highlightIds, clearSelection }: AskAnythingProps) {
+  const [allowExternal, setAllowExternal] = useState(false);
+  const [allowWeb, setAllowWeb] = useState(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversations, setConversations] = useState<{ id: string }[]>([]);
+  const [messages, setMessages] = useState<MessageRecord[]>([]);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [mode, setMode] = useState("");
+  const [online, setOnline] = useState(navigator.onLine);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const historyRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+      active.current?.abort();
+      historyRequest.current?.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    Promise.all([
+      api<{ id: string }[]>(`/documents/${documentId}/conversations`, "GET", undefined, controller.signal),
+      api<{ mode: string }>("/health", "GET", undefined, controller.signal),
+    ]).then(async ([list, health]) => {
+      if (controller.signal.aborted) return;
+      setConversations(list);
+      setMode(health.mode);
+      if (list[0]) {
+        const history = await api<MessageRecord[]>(`/conversations/${list[0].id}/messages`, "GET", undefined, controller.signal);
+        if (!controller.signal.aborted) { setConversationId(list[0].id); setMessages(history); }
+      }
+    }).catch(error => { if (!controller.signal.aborted) setError(String(error)); });
+    return () => controller.abort();
+  }, [documentId]);
+
+  async function changeConversation(id: string | null) {
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    setConversationId(id);
+    setMessages([]);
+    if (!id) return;
+    try {
+      const history = await api<MessageRecord[]>(`/conversations/${id}/messages`, "GET", undefined, controller.signal);
+      if (!controller.signal.aborted) setMessages(history);
+    } catch (error) { if (!controller.signal.aborted) setError(String(error)); }
+  }
+
+  async function submit(question: string) {
+    if (active.current || !online || !mode || (mode === "live" && !allowExternal)) { setPanelOpen(true); return; }
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    active.current = controller;
+    setPending(true);
+    setPanelOpen(true);
+    setError("");
+    try {
+      const result = await api<{ conversationId: string; answer: string; sources: SourceRecord[] }>("/research", "POST", {
+        question, documentId, conversationId, selectedText, highlightIds, allowExternal, allowWeb,
+      }, controller.signal);
+      setConversationId(result.conversationId);
+      onValueChange("");
+      const [history, list] = await Promise.all([
+        api<MessageRecord[]>(`/conversations/${result.conversationId}/messages`, "GET", undefined, controller.signal),
+        api<{ id: string }[]>(`/documents/${documentId}/conversations`, "GET", undefined, controller.signal),
+      ]);
+      if (!controller.signal.aborted) { setMessages(history); setConversations(list); }
+    } catch (error) { setError(controller.signal.aborted ? "Investigación cancelada. El borrador se conserva." : String(error)); }
+    finally { active.current = null; setPending(false); }
+  }
+
+  return <section className="reader-research" aria-label="Preguntas sobre el documento">
+    <details className="reader-research-panel" open={panelOpen} onToggle={event => setPanelOpen(event.currentTarget.open)}>
+      <summary>Conversación{pending ? " · Investigando…" : ""}</summary>
+      <div className="ask-anything">
+        <label>Conversación<select disabled={pending} value={conversationId ?? ""} onChange={event => void changeConversation(event.target.value || null)}>
+          <option value="">Nueva conversación</option>
+          {conversations.map((conversation, index) => <option key={conversation.id} value={conversation.id}>Conversación {conversations.length - index}</option>)}
+        </select></label>
+        {mode === "mock" && <p role="status">Modo de prueba: sin consultas externas.</p>}
+        <div aria-live="polite">{messages.map(message => <div key={message.id} className="ask-message">
+          <strong>{message.role === "user" ? "Tú" : "Respuesta"}</strong>
+          <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
+          {message.research?.status === "failed" && <p>Investigación no completada.</p>}
+          {message.role === "assistant" && message.research?.sources.map((source, index) => <p key={source.id}><a href={source.url} target="_blank" rel="noopener noreferrer">[{index + 1}] {source.title}</a></p>)}
+        </div>)}</div>
+        {selectedText && <div className="ask-context">Selección: {selectedText.slice(0, 150)} <Button type="button" variant="ghost" onClick={clearSelection}>Quitar</Button></div>}
+        {highlightIds.length > 0 && <p>{highlightIds.length} subrayados como contexto.</p>}
+        {mode === "live" && <label><input type="checkbox" checked={allowExternal} onChange={event => { setAllowExternal(event.target.checked); if (!event.target.checked) setAllowWeb(false); }} />Permitir enviar pregunta, hasta 32.000 caracteres del documento, selección, subrayados e historial reciente a GroqCloud.</label>}
+        <label><input type="checkbox" checked={allowWeb} disabled={mode !== "mock" && !allowExternal} onChange={event => setAllowWeb(event.target.checked)} />Permitir búsquedas públicas generadas en Firecrawl.</label>
+        {pending && <Button type="button" variant="ghost" onClick={() => active.current?.abort()}>Cancelar</Button>}
+        {!online && <p role="status">Sin conexión. El borrador se conserva.</p>}
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </details>
+    <ReaderComposer value={value} onValueChange={onValueChange} onSubmit={submit}
+      readOnly={pending} submitDisabled={!online || !mode} />
   </section>;
 }

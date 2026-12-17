@@ -1,0 +1,99 @@
+.reader-composer {
+  --comment-white: #fff;
+  --comment-gray-200: #e6e6e6;
+  --comment-gray-500: #73777d;
+  --comment-gray-950: #171b1d;
+  --comment-blue-600: #1a60e8;
+  --comment-surface: var(--comment-white);
+  --comment-foreground: var(--comment-gray-950);
+  --comment-border: var(--comment-gray-200);
+  --comment-muted: var(--comment-gray-500);
+  --comment-focus: var(--comment-blue-600);
+  --comment-component-field-bg: var(--comment-surface);
+  --comment-component-field-fg: var(--comment-foreground);
+  --comment-component-field-border: var(--comment-border);
+  --comment-component-field-placeholder: var(--comment-muted);
+  --comment-component-action-bg: var(--comment-foreground);
+  --comment-component-action-fg: var(--comment-surface);
+
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 52px;
+  margin: 0;
+  padding: 3px 4px 3px 19px;
+  border: 1px solid var(--comment-component-field-border);
+  border-radius: 26px;
+  background: var(--comment-component-field-bg);
+  color: var(--comment-component-field-fg);
+  box-shadow: 0 8px 10px -6px #0000001a, 0 20px 25px -5px #0000001a;
+  font: 400 16px/20px Inter, "IBM Plex Sans", sans-serif;
+  transition: border-color 150ms ease-out, outline-color 150ms ease-out;
+}
+
+.reader-composer:hover { border-color: var(--comment-muted); }
+.reader-composer:focus-within {
+  border-color: var(--comment-focus);
+  outline: 2px solid var(--comment-focus);
+  outline-offset: 2px;
+}
+
+.reader-composer textarea {
+  display: block;
+  flex: 1;
+  align-self: center;
+  width: 0;
+  min-width: 0;
+  height: 20px;
+  max-height: 100px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  scrollbar-width: thin;
+}
+
+.reader-composer textarea::placeholder { color: var(--comment-component-field-placeholder); opacity: 1; }
+.reader-composer textarea:disabled { cursor: not-allowed; }
+.reader-composer[data-disabled] { background: var(--hover); border-color: var(--comment-border); }
+
+.reader-composer .reader-composer-submit {
+  display: grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: transparent;
+  color: var(--comment-component-action-fg);
+  opacity: 1;
+  cursor: pointer;
+}
+
+.reader-composer-submit-disc {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 17px;
+  background: var(--comment-component-action-bg);
+  transition: background-color 150ms ease-out;
+}
+
+.reader-composer-submit-disc img { display: block; flex: none; }
+.reader-composer-submit:not(:disabled):hover .reader-composer-submit-disc { background: var(--comment-muted); }
+.reader-composer-submit:not(:disabled):active .reader-composer-submit-disc { background: #090a0b; }
+.reader-composer-submit:focus-visible { outline: 2px solid var(--comment-focus); outline-offset: 2px; }
+.reader-composer-submit:disabled { cursor: default; }
+.reader-composer-hint { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-composer, .reader-composer-submit-disc { transition: none; }
+}

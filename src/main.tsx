@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Ellipsis, PanelLeft, PanelRight } from "lucide-react";
 import { ListaSubrayados, type EntradaSubrayado } from "./make/ListaSubrayados";
+import { ReaderComposer } from "./ReaderComposer";
 import { LibrarySidebar } from "./LibrarySidebar";
 import { exampleSource, type LibrarySource } from "./library-demo";
 import "./make/styles.css";
@@ -25,6 +26,7 @@ function Reader() {
   const [highlightsBySource, setHighlightsBySource] = useState<Record<string, EntradaSubrayado[]>>({
     [exampleSource.id]: demoHighlights,
   });
+  const [draftsBySource, setDraftsBySource] = useState<Record<string, string>>({});
   const [passage, setPassage] = useState("");
   const [remoteHighlights,setRemoteHighlights]=useState<HighlightRecord[]>([]);
   const [questions,setQuestions]=useState<QuestionRecord[]>([]);
@@ -134,6 +136,7 @@ function Reader() {
         <LibrarySidebar expanded={sidebarOpen} onExpandedChange={setSidebarOpen}
           onSelectSource={selectSource} />
 
+        <div className="reader-stage">
         <main className="reader-scroll" aria-label="Lector de documento" tabIndex={0} ref={reader}>
           <article className="document-page" lang={source.lang} aria-labelledby="document-title">
             <header className="document-heading">
@@ -151,13 +154,22 @@ function Reader() {
             ))}
           </article>
         </main>
+        <div className="reader-composer-dock">
+          {source.remote ? <AskAnything key={source.id} documentId={source.id}
+            value={draftsBySource[source.id] ?? ""}
+            onValueChange={value => setDraftsBySource(current => ({ ...current, [source.id]: value }))}
+            selectedText={researchSelection} highlightIds={contextIds.filter(id => remoteHighlights.some(h => h.id === id))}
+            clearSelection={() => setResearchSelection("")} /> :
+            <ReaderComposer value={draftsBySource[source.id] ?? ""}
+              onValueChange={value => setDraftsBySource(current => ({ ...current, [source.id]: value }))} />}
+        </div>
+        </div>
 
         <aside id="reader-highlights" className="reader-highlights" aria-label="Listado de subrayados" hidden={!highlightsOpen}>
           {source.remote?<div className="reader-source-highlights">
             <ListaSubrayados subrayados={remoteHighlights.map(h=>({id:h.id,pagina:h.page??1,textoOriginal:"«"+h.selectedText+"»",favoriteValue:h.isFavorite,linkedQuestionIds:h.questionIds,noteValue:h.note,colorValue:h.color,contextSelected:contextIds.includes(h.id),onContextChange:(value:boolean)=>setContextIds(ids=>value?[...new Set([...ids,h.id])].slice(0,20):ids.filter(x=>x!==h.id)),onEdit:(patch:{note:string;color:string})=>mutateHighlight(h.id,patch),guardandoPreguntas:mutating,preguntas:questions.map(q=>({id:q.id,texto:q.content})),onFavoriteChange:(value:boolean)=>mutateHighlight(h.id,{isFavorite:value}),onQuestionsChange:(ids:string[])=>mutateHighlight(h.id,{questionIds:ids}),onDelete:()=>mutateHighlight(h.id)}))} carga={loading?{etiqueta:"Cargando…",indicador:true}:undefined} error={error?{mensaje:error,reintentar:()=>{setError("");loadAnnotations(source.id).catch(e=>setError(String(e)));}}:undefined}/>
             <form className="ask-anything" onSubmit={async e=>{e.preventDefault();const id=source.id;try{await api("/documents/"+id+"/questions","POST",{content:newQuestion});await loadAnnotations(id);setNewQuestion("");}catch(e){setError(String(e));}}}><label>Pregunta de trabajo<input value={newQuestion} onChange={e=>setNewQuestion(e.target.value)} required maxLength={4000}/></label><button className="action" type="submit">Crear pregunta</button></form>
             {questions.length>0&&<section className="ask-anything"><h2>Preguntas de trabajo</h2>{questions.map(q=><div key={q.id}><p>{q.content}</p><button className="action" onClick={async()=>{const content=window.prompt("Editar pregunta",q.content);if(content?.trim())try{await api("/questions/"+q.id,"PATCH",{content});await loadAnnotations(source.id);}catch(e){setError(String(e));}}}>Editar</button><button className="action" onClick={async()=>{if(window.confirm("¿Eliminar pregunta y sus vínculos?"))try{await api("/questions/"+q.id,"DELETE");await loadAnnotations(source.id);}catch(e){setError(String(e));}}}>Eliminar</button></div>)}</section>}
-            <AskAnything key={source.id} documentId={source.id} selectedText={researchSelection} highlightIds={contextIds.filter(id=>remoteHighlights.some(h=>h.id===id))} clearSelection={()=>setResearchSelection("")}/>
           </div>:Object.entries({ ...highlightsBySource, [source.id]: highlights }).map(([id, entries]) => (
             <div key={id} className="reader-source-highlights" hidden={id !== source.id}>
               <ListaSubrayados subrayados={entries} />

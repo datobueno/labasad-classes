@@ -16,6 +16,30 @@ npm run build
 
 El build genera un sitio estático en `dist/`. El workflow **Deploy to GitHub Pages** se ejecuta manualmente cuando el repositorio tiene GitHub Actions configurado como fuente de Pages.
 
+## Frontend con backend persistente
+
+El frontend usa los contratos de `feature/persistent-backend` sin cambiar la API.
+Para conectarlo a un backend local ya arrancado:
+
+```sh
+VITE_USE_BACKEND=true VITE_API_BASE_URL=http://127.0.0.1:8787 npm run dev -- --host localhost --port 5174 --strictPort
+```
+
+El backend debe permitir `FRONTEND_ORIGIN=http://localhost:5174`. Sin
+`VITE_USE_BACKEND=true`, se conserva el modo demostración para el build estático.
+Estas variables se pasan al proceso; no hace falta crear archivos de entorno.
+
+En modo conectado, las carpetas, documentos PDF/TXT/MD, subrayados, favoritos,
+notas, preguntas y conversaciones se guardan mediante la API. La importación de
+carpetas conserva su jerarquía y comunica los errores por archivo. El último
+documento abierto se recupera al recargar. Los borradores del campo flotante
+se conservan por documento durante la sesión. La investigación respeta el modo
+mock/live y los permisos de envío externo del backend.
+
+Con el backend local en modo `mock`, la comprobación de integración se ejecuta
+con `node scripts/verify-backend.mjs`. Crea una carpeta de prueba única y limpia
+solo sus propios registros al terminar.
+
 
 ## Backend local persistente (rama experimental)
 
