@@ -6,16 +6,20 @@ import { Ellipsis, PanelLeft, PanelRight } from "lucide-react";
 import { ListaSubrayados, type EntradaSubrayado } from "./make/ListaSubrayados";
 import { ReaderComposer } from "./ReaderComposer";
 import { LibrarySidebar } from "./LibrarySidebar";
-import { exampleSource, type LibrarySource } from "./library-demo";
+import { exampleSource, walkthrough, type LibrarySource } from "./library-demo";
 import "./make/styles.css";
 import "./reader.css";
 import "./research.css";
 
-const demoHighlights: EntradaSubrayado[] = [
-  ...Array.from({ length: 4 }, (_, index) => ({ id: `demo-${index}` })),
-  { id: "demo-4", textoOriginal: "«Una cita conserva las palabras de la fuente y nos permite volver a su contexto.»" },
-  { id: "demo-5", textoOriginal: "«Comparar dos pasajes puede revelar un desacuerdo que cada texto deja implícito.»" },
-];
+const demoHighlights: EntradaSubrayado[] = walkthrough.highlights.map(highlight => ({
+  id: highlight.id,
+  pagina: highlight.page,
+  textoOriginal: `«${highlight.selectedText}»`,
+  estado: highlight.isFavorite ? "Favorito activo" : highlight.questionIndexes.length ? "Añadido a una pregunta" : "Con fuente",
+  noteValue: highlight.note,
+  colorValue: highlight.color,
+  preguntas: walkthrough.questions.map(question => ({ id: question.id, texto: question.content })),
+}));
 
 const narrowReader = "(max-width: 900px)";
 
@@ -101,6 +105,21 @@ function Reader() {
     reader.current?.focus({ preventScroll: true });
   }
 
+  function renderDemoParagraph(text: string) {
+    const passages = highlights.flatMap(highlight => {
+      const quote = highlight.textoOriginal?.replace(/^«|»$/g, "") ?? "";
+      const start = quote ? text.indexOf(quote) : -1;
+      return start < 0 ? [] : [{ start, end: start + quote.length, color: highlight.colorValue ?? "#fff09b" }];
+    });
+    const bounds = [...new Set([0, text.length, ...passages.flatMap(passage => [passage.start, passage.end])])].sort((a, b) => a - b);
+    return bounds.slice(0, -1).map((start, index) => {
+      const end = bounds[index + 1];
+      const passage = passages.find(passage => passage.start <= start && passage.end >= end);
+      return passage ? <mark key={start} style={{ background: passage.color }}>{text.slice(start, end)}</mark>
+        : <React.Fragment key={start}>{text.slice(start, end)}</React.Fragment>;
+    });
+  }
+
   return (
     <div className="reader-app">
       <header className="reader-toolbar">
@@ -149,7 +168,7 @@ function Reader() {
             {reading.sections.map((section) => (
               <section key={section.title} className="document-section">
                 <h2>{section.title}</h2>
-                {section.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+                {section.paragraphs.map((paragraph, index) => <p key={index}>{renderDemoParagraph(paragraph)}</p>)}
               </section>
             ))}
           </article>

@@ -96,3 +96,13 @@ Las pruebas usan SQLite temporal y proveedor mock. Incluye recuperación del úl
 - https://docs.firecrawl.dev/features/scrape
 
 La privacidad de las consultas generadas no se puede garantizar mediante filtros heurísticos. No usar con información confidencial ni exponer el puerto fuera de loopback. Las llamadas reales requieren claves y consentimiento explícito.
+
+## Estado inicial del walkthrough
+
+La biblioteca de bienvenida y sus seis subrayados proceden de `src/walkthrough.json`.
+Incluye Investigación, Proyectos, Referencias, Archivo y Recursos, con lecturas
+y ejemplos de favoritos, notas y preguntas vinculadas. Los pasajes se corresponden
+con el texto del documento de ejemplo. En la rama del backend, el arranque añade
+estos datos una sola vez y conserva los documentos existentes. Un marcador en
+`data/walkthrough-v1.json` evita recrearlos después de editarlos o eliminarlos.
+Sin un último documento abierto, se muestra Material de lectura.
