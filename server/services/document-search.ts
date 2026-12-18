@@ -138,10 +138,27 @@ export async function locatePassages(provider: Provider, document: SearchDocumen
   if (budget < 1600) throw new ApiError(422, "CONTEXT_LIMIT", "El límite de contexto no permite revisar pasajes del documento.");
   const { passages, totalCandidates, fullReview } = retrievePassages(document.extractedText, searchTerms, budget, true);
   if (!passages.length) return empty("No he encontrado pasajes con los términos buscados en el texto extraído del documento. Esto no descarta que el tema aparezca expresado de otra forma.");
-  const result = extractionSchema.parse(await provider.json(extractionPrompt.text, {
-    question: context.question, selectedText: context.selectedText,
-    passages: passages.map(({ id, text }) => ({ id, text })),
-  }, usage, signal));
+  // Split rejected batches without dropping candidate passages or changing their IDs.
+  async function review(batch: typeof passages): Promise<z.infer<typeof extractionSchema>["extracts"]> {
+    signal.throwIfAborted();
+    try {
+      const result = extractionSchema.parse(await provider.json(extractionPrompt.text, {
+        question: context.question, selectedText: context.selectedText,
+        passages: batch.map(({ id, text }) => ({ id, text })),
+      }, usage, signal));
+      if (result.extracts.some(item => !batch.some(p => p.id === item.passageId))) {
+        throw new ApiError(502, "INVALID_DOCUMENT_QUOTE", "GPT OSS seleccionó un pasaje que no existe entre los enviados.");
+      }
+      return result.extracts;
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== "CONTEXT_LIMIT" || batch.length < 2) throw error;
+      const middle = Math.ceil(batch.length / 2);
+      const first = await review(batch.slice(0, middle));
+      const second = await review(batch.slice(middle));
+      return [...first, ...second];
+    }
+  }
+  const result = { extracts: (await review(passages)).slice(0, 8) };
   signal.throwIfAborted();
   const verified = result.extracts.map(item => {
     const passage = passages.find(p => p.id === item.passageId);

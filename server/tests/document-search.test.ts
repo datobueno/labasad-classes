@@ -4,9 +4,33 @@ import { isDocumentLookup, literalPassages, locatePassages, relatedTerms, retrie
 import { investigate } from "../agents/research.js";
 import { context, document, fakeProvider, limits, usage } from "./research-fixtures.js";
 import { buildResearchContext } from "../services/research-context.js";
+import { ApiError } from "../middleware/errors.js";
 
 const signal = () => new AbortController().signal;
 describe("document passage search", () => {
+  it("splits oversized reviews and retains exact passages and IDs from both halves", async () => {
+    const text = "Una voz artificial responde.\n\nLa interfaz parece humana.";
+    const p = fakeProvider();
+    const reviewed: number[] = [];
+    p.json.mockResolvedValueOnce({ terms: ["agencia"] }).mockImplementation(async (_prompt, data) => {
+      if (data.passages.length > 1) throw new ApiError(422, "CONTEXT_LIMIT", "Too large");
+      reviewed.push(data.passages[0].id);
+      return { extracts: [{ passageId: data.passages[0].id }] };
+    });
+    const result = await locatePassages(p, document(text), context(), usage(), signal(), limits());
+    expect(reviewed).toEqual([1, 2]);
+    expect(result.answer).toContain("«Una voz artificial responde.»");
+    expect(result.answer).toContain("«La interfaz parece humana.»");
+    expect(result.answer).toContain("revisados por GPT OSS: 2");
+  });
+  it("does not split unrelated provider failures or an indivisible oversized passage", async () => {
+    for (const [text, code] of [["Primero.\n\nSegundo.", "PROVIDER_QUOTA"], ["Un único párrafo.", "CONTEXT_LIMIT"]]) {
+      const p = fakeProvider();
+      p.json.mockResolvedValueOnce({ terms: ["agencia"] }).mockRejectedValue(new ApiError(422, code, "Failure"));
+      await expect(locatePassages(p, document(text), context(), usage(), signal(), limits())).rejects.toMatchObject({ code });
+      expect(p.json).toHaveBeenCalledTimes(2);
+    }
+  });
   it.each([
     "busca en este doc referencias a maquinas que se asemejean a los humanos",
     "«busca en este\n  doc referencias a maquinas que se asemejean a los humanos",

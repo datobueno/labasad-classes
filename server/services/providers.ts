@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { setTimeout as delay } from "node:timers/promises";
 import { ApiError } from "../middleware/errors.js";
 import type { Usage } from "../db/schema.js";
 import { researchLimits, type ResearchLimits } from "./research-limits.js";
@@ -19,13 +20,42 @@ async function post(url:string,key:string,body:unknown,signal:AbortSignal,limits
     let retryable=true;
     try{
       const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify(body),signal:attemptSignal});
-      if(response.status===429||response.status===402){await response.body?.cancel();throw new ApiError(429,"PROVIDER_QUOTA","Provider quota exhausted");}
+      if(response.status===429||response.status===402){
+        const groq=new URL(url).hostname==="api.groq.com";
+        const header=response.headers.get("retry-after");
+        const seconds=header===null?NaN:Number(header);
+        await response.body?.cancel();
+        if(groq&&response.status===429&&retry&&attempt<limits.retries&&Number.isFinite(seconds)&&seconds>=0&&seconds<=30){
+          await delay(Math.ceil(seconds*1000)+100,undefined,{signal});
+          continue;
+        }
+        throw new ApiError(429,"PROVIDER_QUOTA",groq&&response.status===429?"Groq ha alcanzado un límite temporal de uso. Espera un minuto y vuelve a intentarlo.":"Provider quota exhausted");
+      }
       if(!response.ok){
         retryable=response.status>=500;
         const detail=await response.json().catch(()=>null);
         const code=typeof detail?.error?.code==="string"&&/^[a-zA-Z0-9_]{1,80}$/.test(detail.error.code)?detail.error.code:"unknown";
         const provider=new URL(url).hostname==="api.groq.com"?"GroqCloud":"Firecrawl";
         console.warn("Provider rejection",{provider,status:response.status,code});
+        if(provider==="GroqCloud"&&response.status===413){
+          // A single request exceeds the allowance: waiting cannot make it fit.
+          // Only extract numeric budgets; provider messages can contain private data.
+          const message=typeof detail?.error?.message==="string"?detail.error.message:"";
+          const budget=message.match(/\bLimit\s+(\d+),\s*Requested\s+(\d+)\b/i);
+          const limit=budget?Number(budget[1]):NaN,requested=budget?Number(budget[2]):NaN;
+          const validBudget=Number.isSafeInteger(limit)&&limit>0&&Number.isSafeInteger(requested)&&requested>limit;
+          const payload=body as {max_completion_tokens?:number};
+          const output=payload.max_completion_tokens;
+          if(code==="rate_limit_exceeded"&&validBudget&&typeof output==="number"&&retry&&attempt<limits.retries){
+            const reduced=output-(requested-limit)-Math.max(128,Math.ceil(limit*0.05));
+            if(reduced>=1024&&reduced<output){
+              body={...payload,max_completion_tokens:reduced};
+              continue;
+            }
+          }
+          const detailText=validBudget?` Groq indica ${requested} tokens solicitados y un límite de ${limit} tokens${/tokens per minute\s*\(TPM\)/i.test(message)?" por minuto (TPM)":""}.`:" Groq no ha indicado un recuento de tokens interpretable.";
+          throw new ApiError(422,"CONTEXT_LIMIT",`Groq ha rechazado el tamaño de esta petición.${detailText} Este límite puede ser inferior a la ventana de contexto del modelo. Reduce la selección o el contexto antes de reintentar.`);
+        }
         throw new ApiError(502,"PROVIDER_ERROR",`${provider} rechazó la petición (HTTP ${response.status}, ${code}).`);
       }
       try{return await response.json();}catch{throw new ApiError(502,"PROVIDER_RESPONSE","Invalid provider response");}

@@ -8,6 +8,44 @@ const response = (data: unknown, status = 200) => new Response(JSON.stringify(da
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("existing GPT-OSS and Firecrawl HTTP integration", () => {
+  it("reduces the output allowance once when a Groq 413 provides an actionable token budget", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(response({ error: { code: "rate_limit_exceeded", message: "tokens per minute (TPM): Limit 8000, Requested 9000, private details" } }, 413))
+      .mockResolvedValueOnce(response({ choices: [{ message: { content: "{}" } }] }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(provider().json("system", { document: "Complete source" }, usage(), signal())).resolves.toEqual({});
+    const original = JSON.parse(fetch.mock.calls[0][1].body);
+    const reduced = JSON.parse(fetch.mock.calls[1][1].body);
+    expect(reduced.max_completion_tokens).toBe(2696);
+    expect(reduced.messages).toEqual(original.messages);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it.each([undefined, "tokens per minute (TPM): Limit 8000, Requested 20000, private details"])("reports oversized context safely without retrying an unchanged request: %s", async message => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fetch = vi.fn().mockResolvedValue(response({ error: { code: "rate_limit_exceeded", message } }, 413));
+    vi.stubGlobal("fetch", fetch);
+    await expect(provider().json("system", {}, usage(), signal())).rejects.toMatchObject({ status: 422, code: "CONTEXT_LIMIT", message: expect.not.stringContaining("private details") });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("shows Groq's numeric token count and TPM allowance without exposing the original error", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response({ error: { code: "rate_limit_exceeded", message: "private org: tokens per minute (TPM): Limit 8000, Requested 20000, private content" } }, 413)));
+    await expect(provider().json("system", {}, usage(), signal())).rejects.toMatchObject({
+      code: "CONTEXT_LIMIT", message: expect.stringContaining("20000 tokens solicitados y un límite de 8000 tokens por minuto (TPM)"),
+    });
+  });
+  it("retries a short Groq rate limit using Retry-After", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 429, headers: { "Retry-After": "0" } }))
+      .mockResolvedValueOnce(response({ choices: [{ message: { content: "{}" } }] }));
+    vi.stubGlobal("fetch", fetch);
+    await expect(provider().json("system", {}, usage(), signal())).resolves.toEqual({});
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockReset().mockResolvedValue(new Response("{}", { status: 429, headers: { "Retry-After": "3600" } }));
+    await expect(provider().json("system", {}, usage(), signal())).rejects.toMatchObject({ code: "PROVIDER_QUOTA" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it("identifies rejected requests without exposing provider messages or generated content", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetch = vi.fn().mockResolvedValue(response({ error: { code: "invalid_api_key", message: "private provider message", failed_generation: "private document" } }, 401));
