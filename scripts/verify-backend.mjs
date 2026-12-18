@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createServer } from "vite";
 
 // Run with the local backend in mock mode and its matching frontend origin.
-process.env.VITE_USE_BACKEND = "true";
 process.env.VITE_API_BASE_URL ||= "http://127.0.0.1:8787";
 const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
 const base = process.env.VITE_API_BASE_URL + "/api";

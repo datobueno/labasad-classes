@@ -68,7 +68,63 @@
                 "title": "Introduction",
                 "paragraphs": [
                   "The advent of advanced artificial intelligence (AI), particularly large language models (LLMs) such as Deepseek, GPT-4, Claude, and Gemini, has ushered in an era of machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary.",
-                  "The advent of advanced artificial intelligence (AI), particularly large language models (LLMs) such as Deepseek, GPT-4, Claude, and Gemini, has ushered in an era of machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary."
+                  "A conversation with a language model can feel personal even when the exchange begins with an ordinary practical task. The system remembers details within the conversation, adapts its vocabulary, and responds to uncertainty with familiar expressions of reassurance. These features make an interface easier to use, but they also invite a deeper interpretation: the reader may begin to treat a coherent voice as evidence of a stable inner life. The following extended reading notes are fictional examples for exploring, annotating, and comparing these questions."
+                ]
+              },
+              {
+                "title": "Language and the appearance of a self",
+                "paragraphs": [
+                  "A consistent voice can create the impression of a continuous identity. In ordinary conversation, we recognise people partly through their expressions, their preferred examples, and the stories they tell about themselves. A language model can reproduce many of these signals without carrying a personal history from one encounter to the next. The result is a useful tension for the reader: the surface of an exchange may resemble a relationship, while the mechanisms that sustain the exchange remain very different from human memory and experience.",
+                  "Consider a student who asks a system to explain a difficult passage from a book. The first answer is formal, so the student requests a simpler explanation. The system changes register and introduces an everyday comparison. After several turns, the student writes that the explanation finally makes sense, and the system replies with encouragement. Nothing in that sequence requires a private feeling of satisfaction, yet the social pattern is familiar enough that the student may reasonably experience the exchange as supportive and attentive.",
+                  "The important analytical step is to separate the observable behaviour from the interpretation attached to it. A reader can describe the answer as patient, clear, or responsive because these are qualities of the interaction. A stronger claim, such as saying that the system cares about the student, introduces assumptions about an internal state. Keeping these levels distinct makes it possible to appreciate the practical value of a system while continuing to ask what, if anything, its language reveals about the processes behind the interface."
+                ]
+              },
+              {
+                "title": "Memory, context, and continuity",
+                "paragraphs": [
+                  "Remembering a detail is not the same as remembering an experience. Within a conversation, a system can refer to an earlier question because the relevant text remains available in its context. In another setting, an application may store preferences and retrieve them during a later session. Both features can support continuity, but neither establishes that the system experienced the earlier exchange as a personal event. The distinction matters because a reader may interpret the return of a detail as recognition rather than as the retrieval of information.",
+                  "Imagine returning to a reading assistant after several weeks. It displays the chapter you last opened, the passages you highlighted, and a question that you left unfinished. These are valuable forms of persistence. They reduce the effort needed to resume a task and help preserve the connection between a quotation and the question that originally made it interesting. The interface does not need to claim an autobiographical memory to provide this benefit; it needs to make the origin and limits of the stored information understandable.",
+                  "Context also has boundaries. A system may respond fluently even when an earlier instruction has disappeared from the available conversation. It may reconstruct a plausible explanation for an apparent preference instead of recovering the original reason. For close reading, this means that a saved quotation, its position in the source, and the surrounding paragraph are often more dependable than a conversational summary alone. Returning to the original passage allows the reader to check whether a convenient interpretation still matches the evidence that prompted it."
+                ]
+              },
+              {
+                "title": "Anthropomorphism in everyday interfaces",
+                "paragraphs": [
+                  "Interface choices shape how readily people attribute intentions to a system. A name, a portrait, a typing animation, and a first-person greeting can all suggest the presence of a social partner. Each choice may be small in isolation, but together they establish expectations about responsiveness, availability, and understanding. When an answer arrives in a warm conversational style, the reader may connect those expectations to the substance of the answer and assign it more authority than the underlying evidence supports.",
+                  "This process is not limited to advanced technology. People speak to unreliable printers, describe a car as stubborn, and apologise to objects they accidentally knock over. Such habits show how easily social language becomes a convenient way to organise experience. With conversational systems, however, the object can answer back in detail. It can sustain the same pattern for a long time, adapt to the user, and produce explanations that appear to confirm the personality that the user has already begun to imagine.",
+                  "A thoughtful design can leave room for natural conversation while making the system easier to interpret. It can distinguish retrieved information from generated suggestions, identify the source of a quotation, and explain when a response relies on incomplete context. These cues do not eliminate anthropomorphism, nor do they need to interrupt every exchange. Their purpose is to give the reader enough information to make a grounded decision at the moment when interpretation, trust, or responsibility becomes relevant to the task."
+                ]
+              },
+              {
+                "title": "Reading fluency as evidence",
+                "paragraphs": [
+                  "A fluent explanation should be treated as a claim to examine, rather than as proof of understanding. A paragraph may connect its sentences smoothly and still rely on a mistaken premise. It may introduce a plausible example that does not occur in the source or combine observations that originally belonged to different arguments. The reader benefits from slowing down at these points and asking which parts of the explanation can be traced to a passage, which parts are interpretation, and which remain unsupported.",
+                  "One practical method is to keep a distinction between quotation, paraphrase, and inference. A quotation preserves the exact wording of a source. A paraphrase expresses a source argument in different words while keeping its meaning. An inference adds a conclusion drawn from the available material. These forms often appear together in a single answer, which makes the answer efficient to read but harder to inspect. Highlighting each form with a consistent colour can help the reader recognise where a response changes its relationship to the evidence.",
+                  "The same care applies to disagreement. Two passages can use similar words while making different claims, or use different words while addressing the same underlying problem. A summary that removes these differences may sound balanced while obscuring the argument. By returning to the exact location of each passage, the reader can compare its surrounding sentences, recover the original qualifications, and decide whether the apparent agreement survives a closer reading. The goal is to preserve enough context for an interpretation to remain open to revision."
+                ]
+              },
+              {
+                "title": "Trust and responsibility",
+                "paragraphs": [
+                  "Responsibility cannot be inferred from the confidence of an answer. In a collaborative setting, a recommendation may pass through a model, an application, a human reviewer, and an organisation before it affects another person. Each participant contributes something different to the result. A clear account of responsibility therefore requires more than naming the system that produced the final sentence. It requires examining who selected the information, who defined the task, who checked the output, and who had the authority to act on it.",
+                  "For a reader working with complex material, confidence can be an especially misleading cue. An uncertain answer may include the qualifications needed for a careful decision, while a decisive answer may conceal missing information. Interfaces can help by exposing supporting passages and preserving links to the source. They can also make it possible to record a question without treating it as resolved. These modest features support a form of trust that grows through inspection and correction rather than through an uninterrupted performance of certainty.",
+                  "A useful record of an AI-assisted reading session should make later review possible. Another reader should be able to identify the document, locate the relevant fragment, see the associated note, and understand which question the fragment was meant to address. This does not guarantee agreement, but it gives disagreement a shared point of reference. When the evidence can be revisited, responsibility becomes easier to discuss because participants can examine the decisions that connected the source to the conclusion instead of relying on a remembered conversation."
+                ]
+              },
+              {
+                "title": "Comparing interpretations across a long text",
+                "paragraphs": [
+                  "An isolated highlight becomes more useful when its surrounding argument remains easy to recover. During a long reading session, a short phrase can seem to capture an entire chapter. Later, the same phrase may be difficult to interpret without the paragraph that introduced it. A link from a saved quotation to its precise position in the document reduces this gap. It allows the reader to move between a compact collection of ideas and the larger sequence of reasoning from which those ideas were selected.",
+                  "The movement should work in both directions. From a list of annotations, the reader may want to inspect a quotation in context. From the document, the reader may want to see the note, question, or comparison already attached to a passage. Keeping the selected item visible in each view helps preserve orientation. The reader can focus on the meaning of the text instead of searching for the same sentence twice or wondering whether a similar phrase belongs to another part of the document.",
+                  "Colour can support this process when it has a stable and visible meaning. One reader may use yellow for a central argument, blue for a definition, and green for evidence that needs to be compared with another source. Another may choose a different scheme. What matters for the interface is consistency: the saved card and the original passage should display the same selected colour. A change to that colour should update both places, allowing the reader to refine an interpretation as the reading progresses."
+                ]
+              },
+              {
+                "title": "Questions for further reading",
+                "paragraphs": [
+                  "Good reading questions remain open to evidence that could change the answer. Instead of asking only whether a system possesses a human quality, a reader can ask what observable behaviour led to that interpretation and what other explanation might account for it. This approach makes a broad philosophical question more concrete without pretending to resolve it. It also creates useful points of comparison between passages that discuss language, memory, agency, social expectations, and the practical design of an interface.",
+                  "A second set of questions concerns the reader rather than the system. Which expressions make an answer feel trustworthy? When does a friendly tone help someone learn, and when might it make a weak explanation harder to challenge? What information would a reader need to distinguish a supported interpretation from a plausible invention? Saving these questions alongside specific passages helps turn a general reaction into an investigation. It gives the next reading session a starting point and makes changes in the reader interpretation easier to recognise.",
+                  "The purpose of these extended notes is to provide a longer document for deliberate reading and annotation. The examples invite the reader to collect evidence, compare interpretations, revisit earlier passages, and revise the questions that organise the work. A final answer is less valuable here than a clear path through the material. When a quotation keeps its wording, its colour, its note, and its location together, the reading process can continue across many sessions without losing the connection between an interesting idea and the context that gives it meaning."
                 ]
               }
             ]
@@ -381,6 +437,83 @@
       "selectedText": "machines capable of astonishingly human-like dialogue, creative expression, and even introspective commentary.",
       "startOffset": 1362,
       "endOffset": 1472,
+      "page": 1,
+      "color": "#d9f4d0",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "7044a23d-316e-5718-b6d9-9a4fde377466",
+      "selectedText": "A consistent voice can create the impression of a continuous identity.",
+      "startOffset": 2035,
+      "endOffset": 2105,
+      "page": 1,
+      "color": "#fbd3e8",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "e54f99d8-c760-5806-b1e0-64f576ca628d",
+      "selectedText": "Remembering a detail is not the same as remembering an experience.",
+      "startOffset": 3676,
+      "endOffset": 3742,
+      "page": 1,
+      "color": "#c7e9ff",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "f4f684c5-a2e3-52cb-a5ae-ffee53bd397b",
+      "selectedText": "Interface choices shape how readily people attribute intentions to a system.",
+      "startOffset": 5350,
+      "endOffset": 5426,
+      "page": 1,
+      "color": "#d9f4d0",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "9f0a673a-5238-573f-9aae-88ecffecb658",
+      "selectedText": "A fluent explanation should be treated as a claim to examine, rather than as proof of understanding.",
+      "startOffset": 6929,
+      "endOffset": 7029,
+      "page": 1,
+      "color": "#fff09b",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "9cd5d41c-7948-5be2-a993-2b5b936ecef4",
+      "selectedText": "Responsibility cannot be inferred from the confidence of an answer.",
+      "startOffset": 8562,
+      "endOffset": 8629,
+      "page": 1,
+      "color": "#e4d7ff",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "137ef838-9fcd-5a31-93c3-e5e3f9f2a050",
+      "selectedText": "An isolated highlight becomes more useful when its surrounding argument remains easy to recover.",
+      "startOffset": 10235,
+      "endOffset": 10331,
+      "page": 1,
+      "color": "#ffd9b3",
+      "note": "",
+      "isFavorite": false,
+      "questionIndexes": []
+    },
+    {
+      "id": "023eca56-15fb-5280-a0d5-3e2b1290869d",
+      "selectedText": "Good reading questions remain open to evidence that could change the answer.",
+      "startOffset": 11745,
+      "endOffset": 11821,
       "page": 1,
       "color": "#d9f4d0",
       "note": "",

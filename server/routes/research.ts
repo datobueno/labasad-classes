@@ -8,6 +8,9 @@ import { getDocument,dates,now } from "./library.js";
 import { missing,invalid,ApiError } from "../middleware/errors.js";
 import { investigate } from "../agents/research.js";
 import type { Provider } from "../services/providers.js";
+import { buildResearchContext } from "../services/research-context.js";
+import { researchLimits } from "../services/research-limits.js";
+import { observeOperation } from "../services/observability.js";
 const input=z.object({question:z.string().trim().min(1).max(4000),documentId:z.string().uuid(),conversationId:z.string().uuid().nullable().optional(),selectedText:z.string().max(12000).default(""),highlightIds:z.array(z.string().uuid()).max(20).default([]),allowExternal:z.boolean().default(false),allowWeb:z.boolean().default(false)}).strict();
 export function researchRoutes(db:Store,provider:Provider){
   const r=Router();
@@ -30,7 +33,9 @@ export function researchRoutes(db:Store,provider:Provider){
     const old=b.conversationId?conv(b.conversationId):null;
     if(old&&old.documentId!==d.id)throw invalid("Conversation belongs to another document");
     if(active>=2||(old&&busy.has(old.id)))throw new ApiError(429,"RESEARCH_BUSY","Another investigation is in progress");
-    const c=old??create(d.id), prior=history(c.id).slice(-8).map(m=>({role:m.role,content:m.content.slice(0,2000)}));
+    const limits=researchLimits();
+    const c=old??create(d.id), prior=history(c.id).map(m=>({role:m.role,content:m.content}));
+    const context=buildResearchContext(d,b,selected,prior,limits);
     const messageId=randomUUID(),researchId=randomUUID(),usage:Usage={inputTokens:0,outputTokens:0,searchCalls:0,scrapeCalls:0},queries:string[]=[];
     db.transaction(tx=>{
       tx.insert(messages).values({id:messageId,conversationId:c.id,role:"user",content:b.question,createdAt:now()}).run();
@@ -40,15 +45,16 @@ export function researchRoutes(db:Store,provider:Provider){
     const controller=new AbortController();
     const disconnect=()=>{if(!res.writableEnded)controller.abort();};
     res.on("close",disconnect);
-    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(150000)]);
+    const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(limits.requestTimeoutMs)]);
     try{
-      // Bound the prompt; prioritize a neighborhood around the selected passage.
-      const offset=b.selectedText?d.extractedText.indexOf(b.selectedText):selected[0]?d.extractedText.indexOf(selected[0]):0;
-      const start=Math.max(0,offset-10000);
-      const result=await investigate(provider,{question:b.question,document:d.extractedText.slice(start,start+32000),selectedText:b.selectedText.slice(0,12000),highlights:selected.join("\n").slice(0,8000).split("\n"),history:prior,allowWeb:b.allowWeb},usage,queries,signal);
+      const result=await observeOperation("research", "span", {metadata:{researchId,conversationId:c.id,mode:provider.mock?"mock":"live"}}, async observation=>{
+        try{return await investigate(provider,context,usage,queries,signal,limits,d);}
+        finally{observation.update({output:{...usage}});}
+      });
       signal.throwIfAborted();
       const answerMessageId=randomUUID(),retrievedAt=now();
-      const saved=result.evidence.map((e,position)=>({id:randomUUID(),researchId,title:e.title,url:e.url,excerpt:e.excerpt,position,retrievedAt}));
+      const saved=result.evidence.map((e,position)=>({id:randomUUID(),researchId,title:e.title,url:e.url,excerpt:e.excerpt,
+        siteName:e.siteName??new URL(e.url).hostname.replace(/^www\./,""),explanation:e.explanation??null,author:e.author??null,position,retrievedAt}));
       db.transaction(tx=>{
         tx.insert(messages).values({id:answerMessageId,conversationId:c.id,role:"assistant",content:result.answer,createdAt:now()}).run();
         tx.update(research).set({answerMessageId,status:"completed",queries,usage,updatedAt:now()}).where(eq(research.id,researchId)).run();
@@ -57,7 +63,8 @@ export function researchRoutes(db:Store,provider:Provider){
       });
       if(!controller.signal.aborted)res.json({status:"completed",mode:provider.mock?"mock":"live",conversationId:c.id,answer:result.answer,queries,sources:saved,usage});
     }catch(e){
-      db.update(research).set({status:"failed",queries,usage,error:e instanceof ApiError?e.code:"RESEARCH_FAILED",updatedAt:now()}).where(eq(research.id,researchId)).run();
+      const error=controller.signal.aborted?"RESEARCH_CANCELLED":signal.aborted?"RESEARCH_TIMEOUT":e instanceof ApiError?e.code:e instanceof z.ZodError?"INVALID_PROVIDER_OUTPUT":"RESEARCH_FAILED";
+      db.update(research).set({status:"failed",queries,usage,error,updatedAt:now()}).where(eq(research.id,researchId)).run();
       if(!controller.signal.aborted&&signal.aborted)throw new ApiError(504,"RESEARCH_TIMEOUT","Investigation timed out");
       if(!controller.signal.aborted)throw e instanceof z.ZodError?new ApiError(502,"INVALID_PROVIDER_OUTPUT","Invalid provider output"):e;
     }finally{active--;busy.delete(c.id);res.off("close",disconnect);}

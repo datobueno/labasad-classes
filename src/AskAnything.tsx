@@ -1,18 +1,27 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, type MessageRecord, type SourceRecord } from "./api";
 import { ReaderComposer } from "./ReaderComposer";
 import { Button } from "./make/components/ui/button";
+import { ConversationView } from "./ConversationView";
+import { documentSearchResults, uniqueDocumentPassages } from "./document-search-results";
 
 type AskAnythingProps = {
-  documentId: string;
+  documentId: string | null;
+  restoreDocument?: (signal: AbortSignal) => Promise<string | null>;
+  prepareDocument?: (signal: AbortSignal) => Promise<string>;
   value: string;
   onValueChange: (value: string) => void;
   selectedText: string;
   highlightIds: string[];
   clearSelection: () => void;
+  composerContainer: HTMLElement | null;
+  onOpenResults: () => void;
+  onLocatePassage?: (passage: { startOffset: number; endOffset: number }) => void;
+  preguntas?: readonly { id: string; texto: string }[];
 };
 
-export function AskAnything({ documentId, value, onValueChange, selectedText, highlightIds, clearSelection }: AskAnythingProps) {
+export function AskAnything({ documentId, restoreDocument, prepareDocument, value, onValueChange, selectedText, highlightIds, clearSelection, composerContainer, onOpenResults, onLocatePassage, preguntas = [] }: AskAnythingProps) {
   const [allowExternal, setAllowExternal] = useState(false);
   const [allowWeb, setAllowWeb] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -22,9 +31,28 @@ export function AskAnything({ documentId, value, onValueChange, selectedText, hi
   const [error, setError] = useState("");
   const [mode, setMode] = useState("");
   const [online, setOnline] = useState(navigator.onLine);
-  const [panelOpen, setPanelOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const active = useRef<AbortController | null>(null);
   const historyRequest = useRef<AbortController | null>(null);
+  const resolvedDocumentId = useRef(documentId);
+
+  async function loadConversation(signal: AbortSignal) {
+    const activeDocumentId = resolvedDocumentId.current ?? await restoreDocument?.(signal) ?? null;
+    signal.throwIfAborted();
+    resolvedDocumentId.current = activeDocumentId;
+    const [list, health] = await Promise.all([
+      activeDocumentId ? api<{ id: string }[]>(`/documents/${activeDocumentId}/conversations`, "GET", undefined, signal) : Promise.resolve([]),
+      api<{ mode: string }>("/health", "GET", undefined, signal),
+    ]);
+    const id = list[0]?.id ?? null;
+    const history = id ? await api<MessageRecord[]>(`/conversations/${id}/messages`, "GET", undefined, signal) : [];
+    signal.throwIfAborted();
+    setConversations(list);
+    setMode(health.mode);
+    setConversationId(id);
+    setMessages(history);
+    return { mode: health.mode, conversationId: id };
+  }
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -39,19 +67,21 @@ export function AskAnything({ documentId, value, onValueChange, selectedText, hi
   }, []);
 
   useEffect(() => {
+    active.current?.abort();
+    historyRequest.current?.abort();
+    active.current = null;
+    resolvedDocumentId.current = documentId;
+    setPending(false);
+    setConversationId(null);
+    setConversations([]);
+    setMessages([]);
+    setError("");
+    setHistoryLoading(true);
     const controller = new AbortController();
-    Promise.all([
-      api<{ id: string }[]>(`/documents/${documentId}/conversations`, "GET", undefined, controller.signal),
-      api<{ mode: string }>("/health", "GET", undefined, controller.signal),
-    ]).then(async ([list, health]) => {
-      if (controller.signal.aborted) return;
-      setConversations(list);
-      setMode(health.mode);
-      if (list[0]) {
-        const history = await api<MessageRecord[]>(`/conversations/${list[0].id}/messages`, "GET", undefined, controller.signal);
-        if (!controller.signal.aborted) { setConversationId(list[0].id); setMessages(history); }
-      }
-    }).catch(error => { if (!controller.signal.aborted) setError(String(error)); });
+    setMode("");
+    loadConversation(controller.signal)
+      .catch(error => { if (!controller.signal.aborted) setError(String(error)); })
+      .finally(() => { if (!controller.signal.aborted) setHistoryLoading(false); });
     return () => controller.abort();
   }, [documentId]);
 
@@ -61,61 +91,103 @@ export function AskAnything({ documentId, value, onValueChange, selectedText, hi
     historyRequest.current = controller;
     setConversationId(id);
     setMessages([]);
+    setError("");
+    setHistoryLoading(Boolean(id));
     if (!id) return;
     try {
       const history = await api<MessageRecord[]>(`/conversations/${id}/messages`, "GET", undefined, controller.signal);
       if (!controller.signal.aborted) setMessages(history);
     } catch (error) { if (!controller.signal.aborted) setError(String(error)); }
+    finally { if (!controller.signal.aborted) setHistoryLoading(false); }
   }
 
   async function submit(question: string) {
-    if (active.current || !online || !mode || (mode === "live" && !allowExternal)) { setPanelOpen(true); return; }
+    onOpenResults();
+    if (active.current || historyLoading) return;
+    if (!online) { setError("Sin conexión. El borrador se conserva."); return; }
     historyRequest.current?.abort();
     const controller = new AbortController();
     active.current = controller;
     setPending(true);
-    setPanelOpen(true);
     setError("");
     try {
+      const session = mode ? { mode, conversationId } : await loadConversation(controller.signal);
+      if (session.mode === "live" && !allowExternal) {
+        setError("Activa el permiso para enviar el contexto y vuelve a enviar tu pregunta.");
+        return;
+      }
+      const activeDocumentId = resolvedDocumentId.current ?? await prepareDocument?.(controller.signal);
+      if (!activeDocumentId) throw Error("No hay un documento disponible para investigar.");
+      resolvedDocumentId.current = activeDocumentId;
       const result = await api<{ conversationId: string; answer: string; sources: SourceRecord[] }>("/research", "POST", {
-        question, documentId, conversationId, selectedText, highlightIds, allowExternal, allowWeb,
+        question, documentId: activeDocumentId, conversationId: session.conversationId, selectedText, highlightIds, allowExternal, allowWeb,
       }, controller.signal);
+      if (controller.signal.aborted) return;
       setConversationId(result.conversationId);
+      const localMessageId = crypto.randomUUID();
+      setMessages(previous => [...previous,
+        { id: `${localMessageId}-question`, role: "user", content: question },
+        { id: `${localMessageId}-answer`, role: "assistant", content: result.answer, research: { status: "completed", sources: result.sources } },
+      ]);
       onValueChange("");
       const [history, list] = await Promise.all([
         api<MessageRecord[]>(`/conversations/${result.conversationId}/messages`, "GET", undefined, controller.signal),
-        api<{ id: string }[]>(`/documents/${documentId}/conversations`, "GET", undefined, controller.signal),
+        api<{ id: string }[]>(`/documents/${activeDocumentId}/conversations`, "GET", undefined, controller.signal),
       ]);
       if (!controller.signal.aborted) { setMessages(history); setConversations(list); }
-    } catch (error) { setError(controller.signal.aborted ? "Investigación cancelada. El borrador se conserva." : String(error)); }
-    finally { active.current = null; setPending(false); }
+    } catch (error) {
+      if (active.current === controller) setError(controller.signal.aborted ? "Investigación cancelada. El borrador se conserva." : String(error));
+    }
+    finally { if (active.current === controller) { active.current = null; setPending(false); } }
   }
 
-  return <section className="reader-research" aria-label="Preguntas sobre el documento">
-    <details className="reader-research-panel" open={panelOpen} onToggle={event => setPanelOpen(event.currentTarget.open)}>
-      <summary>Conversación{pending ? " · Investigando…" : ""}</summary>
+  const displayedMessages = messages.map(message => ({
+    ...message,
+    documentResults: message.role === "assistant" ? documentSearchResults(message.content) : null,
+  }));
+  const documentPassages = uniqueDocumentPassages(displayedMessages.flatMap(message =>
+    (message.documentResults?.passages ?? []).map(passage => ({
+      ...passage, id: `passage-${passage.startOffset}-${passage.endOffset}`,
+    }))
+  ));
+  const results = [
+    ...documentPassages.map(passage => ({
+      id: passage.id, excerpt: passage.excerpt, location: passage.location, preguntas,
+      onLocate: onLocatePassage ? () => onLocatePassage(passage) : undefined,
+    })),
+    ...displayedMessages.flatMap(message => message.role === "assistant" ? (message.research?.sources ?? []).map(source => ({
+    id: source.id, siteName: source.siteName || sourceSiteName(source.url), excerpt: source.explanation || source.excerpt || source.title,
+    author: source.author || undefined, url: source.url, preguntas,
+  })) : []),
+  ];
+
+  return <ConversationView results={results} pending={pending}>
       <div className="ask-anything">
-        <label>Conversación<select disabled={pending} value={conversationId ?? ""} onChange={event => void changeConversation(event.target.value || null)}>
+        <label>Conversación<select disabled={pending || historyLoading} value={conversationId ?? ""} onChange={event => void changeConversation(event.target.value || null)}>
           <option value="">Nueva conversación</option>
           {conversations.map((conversation, index) => <option key={conversation.id} value={conversation.id}>Conversación {conversations.length - index}</option>)}
         </select></label>
         {mode === "mock" && <p role="status">Modo de prueba: sin consultas externas.</p>}
-        <div aria-live="polite">{messages.map(message => <div key={message.id} className="ask-message">
+        {historyLoading && <p role="status">Cargando conversaciones…</p>}
+        <div aria-live="polite">{displayedMessages.map(message => <div key={message.id} className="ask-message">
           <strong>{message.role === "user" ? "Tú" : "Respuesta"}</strong>
-          <p style={{ whiteSpace: "pre-wrap" }}>{message.content}</p>
-          {message.research?.status === "failed" && <p>Investigación no completada.</p>}
-          {message.role === "assistant" && message.research?.sources.map((source, index) => <p key={source.id}><a href={source.url} target="_blank" rel="noopener noreferrer">[{index + 1}] {source.title}</a></p>)}
+          <p style={{ whiteSpace: "pre-wrap" }}>{message.documentResults?.summary ?? message.content}</p>
+          {message.research?.status === "failed" && <p>{message.research.error === "RESEARCH_CANCELLED" ? "Investigación cancelada." : "Investigación no completada."}</p>}
         </div>)}</div>
         {selectedText && <div className="ask-context">Selección: {selectedText.slice(0, 150)} <Button type="button" variant="ghost" onClick={clearSelection}>Quitar</Button></div>}
         {highlightIds.length > 0 && <p>{highlightIds.length} subrayados como contexto.</p>}
-        {mode === "live" && <label><input type="checkbox" checked={allowExternal} onChange={event => { setAllowExternal(event.target.checked); if (!event.target.checked) setAllowWeb(false); }} />Permitir enviar pregunta, hasta 32.000 caracteres del documento, selección, subrayados e historial reciente a GroqCloud.</label>}
-        <label><input type="checkbox" checked={allowWeb} disabled={mode !== "mock" && !allowExternal} onChange={event => setAllowWeb(event.target.checked)} />Permitir búsquedas públicas generadas en Firecrawl.</label>
+        {mode === "live" && <label><input type="checkbox" disabled={pending} checked={allowExternal} onChange={event => { setAllowExternal(event.target.checked); if (!event.target.checked) setAllowWeb(false); }} />Permitir enviar la pregunta y el contexto del documento a GroqCloud, incluidos los pasajes encontrados al buscar dentro del documento.</label>}
+        <label><input type="checkbox" checked={allowWeb} disabled={pending || (mode !== "mock" && !allowExternal)} onChange={event => setAllowWeb(event.target.checked)} />Permitir búsquedas públicas generadas en Firecrawl.</label>
         {pending && <Button type="button" variant="ghost" onClick={() => active.current?.abort()}>Cancelar</Button>}
         {!online && <p role="status">Sin conexión. El borrador se conserva.</p>}
         {error && <p role="alert">{error}</p>}
       </div>
-    </details>
-    <ReaderComposer value={value} onValueChange={onValueChange} onSubmit={submit}
-      readOnly={pending} submitDisabled={!online || !mode} />
-  </section>;
+    {composerContainer && createPortal(<ReaderComposer value={value} onValueChange={onValueChange} onSubmit={submit}
+      readOnly={pending} />, composerContainer)}
+  </ConversationView>;
+}
+
+function sourceSiteName(url: string) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); }
+  catch { return "Fuente original"; }
 }

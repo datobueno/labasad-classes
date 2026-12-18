@@ -1,6 +1,7 @@
 import React, { useId, type ComponentProps, type ReactNode } from "react";
 import { Subrayado } from "./Subrayado";
 import { Button } from "./components/ui/button";
+import { highlightAnchorId, highlightCardId } from "../highlights";
 
 export type EntradaSubrayado = ComponentProps<typeof Subrayado> & {
   id: string;
@@ -10,6 +11,9 @@ export type EntradaSubrayado = ComponentProps<typeof Subrayado> & {
 type ListaSubrayadosProps = {
   subrayados: readonly EntradaSubrayado[];
   total?: number;
+  sourceId?: string;
+  activeId?: string | null;
+  onNavigate?: (id: string) => void;
   carga?: {
     etiqueta?: string;
     indicador?: boolean;
@@ -40,6 +44,9 @@ function Esqueleto() {
 export function ListaSubrayados({
   subrayados,
   total,
+  sourceId,
+  activeId,
+  onNavigate,
   carga,
   error,
   volverAlLector,
@@ -64,8 +71,10 @@ export function ListaSubrayados({
         {subrayados.length > 0 && (
           <ul className="lista-tarjetas" aria-label="Subrayados disponibles">
             {subrayados.map(({ id, aviso, ...tarjeta }) => (
-              <li key={id}>
-                <Subrayado {...tarjeta} />
+              <li key={id} id={sourceId ? highlightCardId(sourceId, id) : undefined}>
+                <Subrayado {...tarjeta} active={activeId === id}
+                  anchorHref={sourceId ? `#${highlightAnchorId(sourceId, id)}` : undefined}
+                  onNavigate={onNavigate ? () => onNavigate(id) : undefined} />
                 {aviso && (
                   <div className="lista-respuesta">
                     <Mensaje error>{aviso.mensaje}</Mensaje>

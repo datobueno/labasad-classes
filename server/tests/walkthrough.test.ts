@@ -22,7 +22,7 @@ it("initializes real walkthrough passages once and preserves user content and la
       .toEqual(["Investigación", "Proyectos", "Referencias", "Archivo", "Recursos"]);
     const content = (await request(api.app).get(`/api/documents/${fixture.initialDocumentId}/content`).expect(200)).body;
     const examples = (await request(api.app).get(`/api/documents/${fixture.initialDocumentId}/highlights`).expect(200)).body;
-    expect(examples).toHaveLength(6);
+    expect(examples).toHaveLength(fixture.highlights.length);
     for (const example of examples) expect(content.text.slice(example.startOffset, example.endOffset)).toBe(example.selectedText);
     expect(examples.some((example: { isFavorite: boolean }) => example.isFavorite)).toBe(true);
     expect(examples.some((example: { questionIds: string[] }) => example.questionIds.length > 0)).toBe(true);
@@ -34,7 +34,7 @@ it("initializes real walkthrough passages once and preserves user content and la
     expect((await request(api.app).get("/api/documents")).body).toHaveLength(count);
     expect((await request(api.app).get(`/api/documents/${uploaded.id}/content`)).body.text).toBe("Mi documento personal");
     const recovered = (await request(api.app).get(`/api/documents/${fixture.initialDocumentId}/highlights`)).body;
-    expect(recovered).toHaveLength(5);
+    expect(recovered).toHaveLength(fixture.highlights.length - 1);
     expect(recovered.find((example: { id: string }) => example.id === examples[0].id).note).toBe("Mi nota editada");
   } finally { api.close(); rmSync(dir, { recursive: true, force: true }); }
 });

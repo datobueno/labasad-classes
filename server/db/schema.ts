@@ -27,5 +27,6 @@ export const research = sqliteTable("research",{
   id:id(), messageId:text("message_id").notNull().references(()=>messages.id,{onDelete:"cascade"}), queries:text("queries",{mode:"json"}).$type<string[]>().notNull(), status:text("status").$type<"pending"|"completed"|"failed">().notNull(), usage:text("usage",{mode:"json"}).$type<Usage>().notNull(), answerMessageId:text("answer_message_id").references(()=>messages.id,{onDelete:"cascade"}), error:text("error"), ...dates()
 },t=>[uniqueIndex("research_message").on(t.messageId),index("research_answer").on(t.answerMessageId)]);
 export const sources = sqliteTable("sources",{
+  siteName:text("site_name"), explanation:text("explanation"), author:text("author"),
   id:id(), researchId:text("research_id").notNull().references(()=>research.id,{onDelete:"cascade"}), title:text("title").notNull(), url:text("url").notNull(), excerpt:text("excerpt").notNull(), position:integer("position").notNull().default(0), retrievedAt:text("retrieved_at").notNull()
 },t=>[uniqueIndex("sources_research_url").on(t.researchId,t.url)]);

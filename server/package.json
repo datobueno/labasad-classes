@@ -2,7 +2,9 @@
   "name": "labasad-classes-server",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22.13"},
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev": "tsx watch index.ts",
     "start": "tsx index.ts",
@@ -10,6 +12,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@langfuse/otel": "6.2.0",
+    "@langfuse/tracing": "6.2.0",
+    "@opentelemetry/sdk-node": "0.223.3",
     "better-sqlite3": "12.4.1",
     "cors": "2.8.5",
     "dotenv": "16.6.1",

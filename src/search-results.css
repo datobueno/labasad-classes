@@ -1,0 +1,65 @@
+.search-result-card {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.search-result-site, .search-result-author, .search-result-location {
+  margin: 0;
+  font: 500 14px/20px Inter, "IBM Plex Sans", sans-serif;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.search-result-card > .subrayado-header { flex-wrap: wrap; }
+.search-result-site { min-width: 0; flex: 1 1 65px; }
+.search-result-card .header-actions { flex-shrink: 0; margin-left: auto; }
+.search-result-card .action-trigger { color: var(--muted); }
+.search-result-card .action-trigger[aria-expanded="true"] { color: var(--foreground); }
+
+.search-result-excerpt {
+  margin: 0;
+  font: 400 18px/27px "Playfair Display", Georgia, serif;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+
+.search-result-locate {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.search-result-locate:hover { text-decoration: underline; text-underline-offset: 3px; }
+.search-result-locate:focus-visible { outline: 2px solid #525252; outline-offset: 4px; border-radius: 2px; }
+
+.search-result-site a { color: inherit; text-decoration: none; }
+.search-result-site a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.search-result-site a:focus-visible { outline: 2px solid #525252; outline-offset: 3px; border-radius: 2px; }
+
+.search-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  margin: 0;
+  padding: 0 16px 16px;
+  list-style: none;
+}
+
+.search-results-list > li { position: relative; flex: none; min-width: 0; }
+.search-results-list > li:focus-within, .search-result-card:focus-within { z-index: 1; }
+.search-results-list > li:has(.question-popover), .search-result-card:has(.question-popover) { z-index: 2; }
+.search-results-list > li:last-child:has(.question-popover) { padding-bottom: 248px; }
+.conversation-view .search-results-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.ask-message .search-results-list { padding: 16px 0; }
+.ask-message .search-result-card p { margin: 0; }

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host localhost --port 5181 --strictPort",
     "build": "vite build --base=./",
     "preview": "vite preview"
   },
