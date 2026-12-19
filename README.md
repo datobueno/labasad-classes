@@ -24,9 +24,9 @@ El build genera un sitio estático en `dist/`. El workflow **Deploy to GitHub Pa
 
 Ask reconoce preguntas de localización como «¿En qué partes habla de memoria en este documento?», «Dónde se menciona ELIZA» o «Busca extractos sobre agencia». No requiere seleccionar texto ni activar búsquedas web. En modo live requiere el consentimiento para enviar contexto a GroqCloud; esta ruta no llama a Firecrawl, incluso con el permiso web activado.
 
-Los prompts versionados `server/prompts/document-query.md` y `server/prompts/document-extraction.md` generan hasta ocho términos/sinónimos y seleccionan hasta ocho citas. El backend busca esos términos en todo el texto extraído, sin distinguir acentos ni mayúsculas, respetando palabras completas y saltos de línea. Ordena los pasajes por coincidencias, revisa hasta veinte dentro del presupuesto de contexto y valida cada cita como una subcadena literal del pasaje. Una cita modificada o inventada falla con `INVALID_DOCUMENT_QUOTE` y no se guarda como respuesta. Las ubicaciones (página, párrafo y caracteres) se calculan a partir del documento, sin confiar en el modelo.
+Los prompts versionados `server/prompts/document-query.md` y `server/prompts/document-extraction.md` generan hasta ocho términos/sinónimos y seleccionan hasta ocho citas. El backend busca esos términos en todo el texto extraído, sin distinguir acentos ni mayúsculas, respetando palabras completas y saltos de línea. Divide todo el texto en pasajes de hasta 1600 caracteres, conserva sus offsets y lo revisa en lotes de hasta 3200 caracteres por llamada. Si no cabe en una llamada, las siguientes reciben los bloques restantes con la misma pregunta; el usuario obtiene una sola respuesta y un único registro de investigación con el consumo acumulado. El modelo selecciona hasta ocho IDs por bloque; las citas y sus offsets se copian directamente del original y se deduplican al reunir los resultados. Un ID inexistente o una cita generada por el modelo falla con `INVALID_DOCUMENT_QUOTE` y no se guarda como respuesta. Las coincidencias literales de todo el documento se conservan además de las selecciones temáticas. Revisar todo el texto no garantiza que el modelo seleccione todas las citas pertinentes. Los lotes se procesan secuencialmente y respetan la cancelación, el timeout y los reintentos de cuota existentes; dividir peticiones no elimina el límite de tokens por minuto del proveedor. Las ubicaciones (página, párrafo y caracteres) se calculan a partir del documento, sin confiar en el modelo.
 
-Las citas se muestran en la respuesta y se conservan en el historial; `queries` y `sources` quedan vacíos, reservados al flujo web existente. No cambian endpoints ni esquemas. La respuesta indica cuántos pasajes candidatos se encontraron y cuántos revisó GPT OSS. Es recuperación por términos y sinónimos generados, sin embeddings: puede omitir alusiones conceptuales y no garantiza todas las menciones. Las páginas y la literalidad corresponden al texto extraído; errores de OCR o extracción pueden diferir del original visual. La detección automática cubre solicitudes explícitas de localización en español e inglés; otras formulaciones siguen el flujo de investigación habitual. El modo mock explica que esta función requiere live y no simula citas de GPT OSS.
+Las citas se muestran en la respuesta y se conservan en el historial; `queries` y `websources` quedan vacíos, reservados al flujo web existente. No cambian endpoints ni esquemas. La respuesta indica cuántos pasajes candidatos se encontraron y cuántos revisó GPT OSS. Es recuperación por términos y sinónimos generados, sin embeddings: puede omitir alusiones conceptuales y no garantiza todas las menciones. Las páginas y la literalidad corresponden al texto extraído; errores de OCR o extracción pueden diferir del original visual. La detección automática cubre solicitudes explícitas de localización en español e inglés; otras formulaciones siguen el flujo de investigación habitual. El modo mock explica que esta función requiere live y no simula citas de GPT OSS.
 
 ## Conexión de Ask con el backend
 
@@ -97,6 +97,8 @@ Solo las llamadas de modelo con errores transitorios se reintentan; no se reinte
 
 ### API
 
+La importación por arrastre admite inserción antes o después de un documento y guarda el orden en PostgreSQL. Contrato y migración necesaria: [orden de documentos](docs/document-order.md).
+
 Todas las mutaciones requieren X-Local-Client: labasad. El header es protección local adicional, no autenticación. Entradas JSON excepto POST /api/documents (multipart, campo file, opcionales title/authors/folderId). Respuestas JSON, 201 creación, 204 eliminación o vínculo, 400 validación, 403 origen/consentimiento, 404 recurso, 409 conflicto, 413 tamaño, 422 extracción, 429 cuota/límite, 502/504 proveedor. Errores: {error:{code,message}}.
 
 - GET /api/health
@@ -106,7 +108,7 @@ Todas las mutaciones requieren X-Local-Client: labasad. El header es protección
 - GET, POST /api/documents/:id/questions; PATCH, DELETE /api/questions/:id. Campo content.
 - PUT, DELETE /api/highlights/:id/questions/:questionId.
 - GET, POST /api/documents/:id/conversations; GET /api/conversations/:id/messages.
-- POST /api/research: question,documentId,conversationId opcional,selectedText,highlightIds,allowExternal,allowWeb. Devuelve status,mode,conversationId,answer,queries,sources,usage.
+- POST /api/research: question,documentId,conversationId opcional,selectedText,highlightIds,allowExternal,allowWeb. Devuelve status,mode,conversationId,answer,queries,websources,usage.
 
 Cada fuente de `/api/research` y del historial conserva `title`, `url` y `excerpt`, y añade `siteName`, `explanation` y `author`. `siteName` usa el nombre publicado por la página o, si no consta, su dominio; enlaza a `url` en la tarjeta. `explanation` contiene una explicación breve de su relación con la pregunta, generada en la síntesis existente y basada en el extracto recuperado. `author` procede de los metadatos de la página y es `null` si no consta un nombre; no lo inventa el modelo. La migración `0003_source_card_details.sql` añade columnas sin borrar fuentes anteriores. En registros anteriores los campos nuevos quedan en `null`; la interfaz utiliza el dominio y el extracto existentes y omite el autor. Los datos se guardan y recuperan al recargar la conversación.
 
@@ -183,3 +185,7 @@ con el texto del documento de ejemplo. En la rama del backend, el arranque añad
 estos datos una sola vez y conserva los documentos existentes. Un marcador en
 `data/walkthrough-v1.json` evita recrearlos después de editarlos o eliminarlos.
 Sin un último documento abierto, se muestra Material de lectura.
+
+### Entidad de fuentes web
+
+La tabla PostgreSQL `websource` guarda las fuentes web vinculadas a `research.id` mediante `research_id`. Las colecciones de fuentes en `POST /api/research` y en el historial `GET /api/conversations/:id/messages` se llaman `websources`; el frontend utiliza `WebSourceRecord`. La migración `0002_rename_sources_to_websource.sql` conserva filas, claves, índices, relaciones y RLS. El nombre `sources` permanece únicamente en las migraciones históricas, el lector de SQLite antiguo y el contrato externo de Firecrawl.

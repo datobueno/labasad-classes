@@ -33,26 +33,40 @@
 .reader-side-panel {
   display: flex;
   flex-direction: column;
-  gap: 32px;
+  gap: 20px;
   min-width: 0;
   min-height: 0;
-  padding-block: 32px;
+  padding-block: 16px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: #fff;
   overflow: hidden;
 }
 .reader-side-panel[hidden] { display: none; }
-.reader-panel-tools { display: flex; align-items: center; justify-content: flex-end; gap: 24px; margin-inline: 16px; flex: none; }
-.reader-panel-toggle { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 4px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; flex: none; }
-.reader-panel-toggle[aria-pressed="true"] { background: var(--hover); }
-.reader-panel-toggle img { display: block; }
-.reader-panel-toggle:hover { background: var(--hover); }
+.reader-panel-tools { display: flex; align-items: center; gap: 4px; margin-inline: 16px; padding: 4px; border-radius: 10px; background: var(--hover); flex: none; }
+.reader-panel-toggle { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; width: auto; height: 36px; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: #595959; font-size: 13px; font-weight: 500; line-height: 20px; cursor: pointer; flex: 1; }
+.reader-panel-toggle[aria-pressed="true"] { background: #fff; color: var(--foreground); }
+.reader-panel-toggle img { display: block; width: 18px; height: 18px; }
+.reader-panel-toggle:hover { background: #eaeaea; }
+.reader-panel-toggle[aria-pressed="true"]:hover { background: #fff; }
 .reader-panel-toggle:focus-visible { outline: 2px solid #1a60e8; outline-offset: 2px; }
 .reader-side-panel > .reader-highlights, .reader-side-panel > .reader-results { flex: 1; }
-.reader-side-panel .lista-subrayados { width: 100%; max-height: none; padding-block: 0; border: 0; border-radius: 0; }
-.reader-side-panel .reader-chat-panel { width: 100%; border: 0; border-radius: 0; gap: 32px; }
+.reader-side-panel .lista-subrayados { width: 100%; max-height: none; padding-block: 0; border: 0; border-radius: 0; gap: 16px; }
+.reader-side-panel .reader-chat-panel { width: 100%; height: auto; min-height: 100%; border: 0; border-radius: 0; gap: 16px; }
 .reader-side-panel .reader-chat-header { padding: 0 16px; }
+.reader-side-panel .lista-cabecera, .reader-side-panel .reader-chat-header { color: #595959; flex: none; }
+.reader-side-panel .lista-contenido { min-height: 0; scrollbar-width: thin; scrollbar-color: #b8b8b8 transparent; }
+.reader-side-panel .subrayado { padding: 16px; gap: 16px; }
+.reader-side-panel .lista-tarjetas { gap: 16px; }
+.reader-side-panel .annotation-edit { margin-top: 0; color: #595959; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.reader-side-panel .annotation-edit label { min-height: 32px; gap: 8px; }
+.reader-side-panel input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 2px 0; accent-color: var(--foreground); }
+.reader-side-panel input[type="checkbox"]:focus-visible { outline: 2px solid #1a60e8; outline-offset: 3px; }
+.reader-side-panel .reader-chat-panel > .ask-anything { flex: none; overflow: visible; }
+.reader-side-panel .search-results-list { overflow: visible; flex: none; gap: 16px; }
+.reader-side-panel .search-result-card { gap: 12px; padding: 12px; background: var(--hover); }
+.reader-side-panel .search-result-location, .reader-side-panel .search-result-author { font-size: 12px; line-height: 18px; color: #595959; }
+.reader-side-panel .reader-chat-empty { margin: 0 16px 16px; padding: 16px; border-radius: 8px; background: var(--hover); color: #595959; }
 
 .reader-icon {
   width: 40px;
@@ -199,8 +213,10 @@
   .reader-body[data-panel-open="true"] { grid-template-rows: minmax(220px, 3fr) minmax(170px, 2fr); }
   .reader-body[data-sidebar="true"] .library-sidebar { inset: 8px auto 8px 8px; }
   .library-sidebar { grid-row: 1 / -1; }
-  .reader-side-panel { grid-column: 2; padding-block: 16px; gap: 16px; }
+  .reader-side-panel { grid-column: 2; padding-block: 12px; gap: 12px; }
   .reader-side-panel .lista-subrayados, .reader-side-panel .reader-chat-panel { gap: 16px; }
+  .reader-panel-tools { margin-inline: 12px; }
+  .reader-panel-toggle { gap: 6px; padding-inline: 4px; font-size: 12px; }
   .reader-body[data-sidebar="false"][data-panel-open="true"] .document-page { margin-inline: auto; }
   .reader-highlights .lista-subrayados { width: 100%; }
 }

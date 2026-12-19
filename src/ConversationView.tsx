@@ -7,7 +7,7 @@ type ConversationViewProps = {
   pending?: boolean;
 };
 
-/** The conversation's result list, populated only with retrieved sources. */
+/** The conversation's result list, populated only with retrieved web sources. */
 export function ConversationView({ results, children, pending = false }: ConversationViewProps) {
   const titleId = useId();
 

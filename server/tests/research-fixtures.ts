@@ -7,7 +7,7 @@ import { researchLimits } from "../services/research-limits.js";
 export const limits = () => researchLimits({});
 export const usage = () => ({ inputTokens: 0, outputTokens: 0, searchCalls: 0, scrapeCalls: 0 });
 export function document(text = "Solar energy and battery storage.") {
-  return { id: randomUUID(), title: "Energy research", authors: "Public author", folderId: null,
+  return { id: randomUUID(), position: 0, title: "Energy research", authors: "Public author", folderId: null,
     filePath: "test.txt", mimeType: "text/plain", extractedText: text, pages: [{ page: 1, startOffset: 0, text }],
     extractionStatus: "ready", size: text.length, createdAt: "2026-01-01", updatedAt: "2026-01-01" };
 }

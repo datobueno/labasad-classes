@@ -4,10 +4,12 @@ import { Checkbox } from "./components/ui/checkbox";
 
 export type CardActionsProps = {
   guardandoPreguntas?: boolean;
+  selectionKind?: "questions" | "folders";
+  selectionError?: string;
   favoriteValue?: boolean;
   linkedQuestionIds?: string[];
   onFavoriteChange?: (value: boolean) => void;
-  onQuestionsChange?: (ids: string[]) => void;
+  onQuestionsChange?: (ids: string[]) => void | boolean | Promise<void | boolean>;
   onDelete?: () => void;
   preguntas?: readonly { id: string; texto: string }[];
   defaultFavorite?: boolean;
@@ -33,10 +35,13 @@ function normalizeSearch(text: string) {
 
 /** Shared question selector and favorite actions for source cards. */
 export function CardActions({
+  selectionKind = "questions", selectionError,
   guardandoPreguntas = false, favoriteValue, linkedQuestionIds,
   onFavoriteChange, onQuestionsChange, onDelete,
   preguntas = preguntasDeEjemplo, defaultFavorite = false, defaultLinkedQuestionIds = [],
 }: CardActionsProps) {
+  const folders = selectionKind === "folders";
+  const [applying, setApplying] = useState(false);
   const [localFavorite, setFavorito] = useState(defaultFavorite);
   const [localLinks, setVinculos] = useState(
     () => new Set(defaultLinkedQuestionIds),
@@ -113,15 +118,15 @@ export function CardActions({
           aria-controls={abierto ? menuId : undefined}
           aria-haspopup="dialog"
           onClick={toggleSelector}
-          disabled={guardandoPreguntas}
+          disabled={guardandoPreguntas || applying}
         >
           {guardandoPreguntas
             ? "Añadiendo…"
             : vinculos.size === 0
-            ? "Añadir a pregunta"
+            ? (folders ? "Añadir a carpeta" : "Añadir a pregunta")
             : vinculos.size === 1
-              ? "Añadido a 1 pregunta"
-              : `Añadido a ${vinculos.size} preguntas`}
+              ? (folders ? "Añadido a 1 carpeta" : "Añadido a 1 pregunta")
+              : `Añadido a ${vinculos.size} ${folders ? "carpetas" : "preguntas"}`}
           <span className="chevron-slot" aria-hidden="true">
             <img src={`${import.meta.env.BASE_URL}assets/chevron.svg`} alt="" className={abierto ? "chevron-open" : ""} />
           </span>
@@ -130,15 +135,15 @@ export function CardActions({
         {abierto && !guardandoPreguntas && (
           <section className="question-popover" id={menuId} role="dialog" aria-labelledby={`${menuId}-title`}>
             <div className="popover-heading">
-              <h1 id={`${menuId}-title`}>Preguntas de trabajo</h1>
+              <h1 id={`${menuId}-title`}>{folders ? "Carpetas" : "Preguntas de trabajo"}</h1>
               <div className="search-field">
                 <span className="icon-slot" aria-hidden="true">
                   <img src={`${import.meta.env.BASE_URL}assets/search.svg`} alt="" className="scale-icon" />
                 </span>
                 <input
                   ref={search}
-                  aria-label="Buscar preguntas"
-                  placeholder="Buscar preguntas…"
+                  aria-label={folders ? "Buscar carpetas" : "Buscar preguntas"}
+                  placeholder={folders ? "Buscar carpetas…" : "Buscar preguntas…"}
                   value={busqueda}
                   onChange={(event) => setBusqueda(event.target.value)}
                 />
@@ -160,6 +165,7 @@ export function CardActions({
                     <span className="checkbox-slot">
                       <Checkbox
                         className="question-check"
+                        disabled={applying}
                         checked={seleccion.has(id)}
                         onCheckedChange={(checked) => toggleQuestion(id, checked === true)}
                       />
@@ -170,23 +176,29 @@ export function CardActions({
               </div>
             ) : (
               <div className="empty-results" role="status">
-                <strong>{preguntas.length ? "Sin resultados" : "Sin preguntas de trabajo"}</strong>
+                <strong>{preguntas.length ? "Sin resultados" : (folders ? "Sin carpetas guardadas" : "Sin preguntas de trabajo")}</strong>
                 {preguntas.length > 0 && <p>Prueba con otra búsqueda.</p>}
               </div>
             )}
 
+            {selectionError && <p className="lista-mensaje" role="alert">{selectionError}</p>}
             <footer className="popover-footer">
               <p aria-live="polite">
                 {seleccion.size} {seleccion.size === 1 ? "seleccionada" : "seleccionadas"}
               </p>
-              <Button type="button" variant="ghost" size="sm" className="action" onClick={closeSelector}>
+              <Button type="button" variant="ghost" size="sm" className="action" disabled={applying} onClick={closeSelector}>
                 Cancelar
               </Button>
-              <Button type="button" size="sm" className="action action-primary" onClick={() => {
-                if(onQuestionsChange)onQuestionsChange([...seleccion]);else setVinculos(seleccion);
-                closeSelector();
+              <Button type="button" size="sm" className="action action-primary" disabled={applying} onClick={async () => {
+                setApplying(true);
+                try {
+                  if (onQuestionsChange) {
+                    if (await onQuestionsChange([...seleccion]) === false) return;
+                  } else setVinculos(new Set(seleccion));
+                  closeSelector();
+                } finally { setApplying(false); }
               }}>
-                Aplicar
+                {applying ? "Guardando…" : "Aplicar"}
               </Button>
             </footer>
           </section>

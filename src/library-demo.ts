@@ -5,6 +5,7 @@ export type ReadingDocument = typeof sample;
 
 export type LibrarySource = {
   id: string;
+  persistentId?: string;
   document: ReadingDocument;
   label: string;
   lang: "es" | "en";
@@ -16,6 +17,7 @@ export type LibrarySource = {
 
 export type LibraryFolder = {
   id: string;
+  persistentId?: string;
   name: string;
   children: LibraryEntry[];
 };

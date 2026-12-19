@@ -75,7 +75,7 @@ try {
   await until(() => messages().length === 2 && !document.querySelector("select").disabled && !document.querySelector('input[type="checkbox"]').checked, "persisted history restored");
   assert(document.querySelector(".search-results-list a"), "Source missing after remount");
   for (const checkbox of document.querySelectorAll('input[type="checkbox"]')) checkbox.click();
-  pass("Conversation and sources reload from SQLite");
+  pass("Conversation and websources reload from PostgreSQL");
   const priorSourceCount = document.querySelectorAll(".search-results-list li").length;
   await submit("Investiga sin resultados");
   await until(() => messages().length === 4, "empty result answer");

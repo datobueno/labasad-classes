@@ -1,7 +1,30 @@
 import type { LibraryEntry, LibraryFolder, LibrarySource } from "./library-demo";
 import { api, loadSource, type DocumentRecord, type FolderRecord } from "./api";
 
-export async function importRemoteFiles(files: File[], parentPath: string[]) {
+// Demo folders have no server ID. Resolve their hierarchy before uploading into them.
+export async function resolveUploadPath(entries: LibraryEntry[], path: string[]) {
+  if (!path.length) return [];
+  const folders = await api<FolderRecord[]>("/folders");
+  const resolved: string[] = [];
+  let siblings = entries;
+  for (const id of path) {
+    const entry = siblings.find((item): item is LibraryFolder => item.id === id && "children" in item);
+    if (!entry) throw new Error("La carpeta de destino ya no está disponible.");
+    const parentId = resolved.at(-1) ?? null;
+    let folder = folders.find(item => item.id === id || (item.parentId === parentId && item.name === entry.name));
+    if (!folder) {
+      folder = await api<FolderRecord>("/folders", "POST", { name: entry.name, parentId });
+      folders.push(folder);
+    }
+    resolved.push(folder.id);
+    siblings = entry.children;
+  }
+  return resolved;
+}
+
+export type UploadPosition = { beforeId: string; afterId?: never } | { afterId: string; beforeId?: never };
+
+export async function importRemoteFiles(files: File[], parentPath: string[], insertion?: UploadPosition) {
   const folders = await api<FolderRecord[]>("/folders");
   const folderIds: string[] = [];
   const errors: string[] = [];
@@ -27,7 +50,13 @@ export async function importRemoteFiles(files: File[], parentPath: string[]) {
       const form = new FormData();
       form.append("file", file);
       if (path.length) form.append("folderId", path.at(-1)!);
+      // Anchor every following file after the last success, preserving selection order.
+      if (insertion && path.length === parentPath.length) {
+        if (insertion.beforeId) form.append("beforeId", insertion.beforeId);
+        else if (insertion.afterId) form.append("afterId", insertion.afterId);
+      }
       const record = await api<DocumentRecord>("/documents", "POST", form);
+      if (insertion && path.length === parentPath.length) insertion = { afterId: record.id };
       if (!firstSource) firstSource = { source: await loadSource(record), path };
     } catch (error) {
       errors.push(`${file.name}: ${error instanceof Error ? error.message : "No se pudo importar."}`);

@@ -1,0 +1,130 @@
+[
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/01-inicio.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/01-inicio-annotated.png",
+    "marks": [
+      {
+        "id": "F-01",
+        "sev": 3,
+        "x": 0.25,
+        "y": 0.59,
+        "w": 0.42,
+        "h": 0.18
+      }
+    ]
+  },
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/02-ask.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/02-ask-annotated.png",
+    "marks": [
+      {
+        "id": "F-07",
+        "sev": 2,
+        "x": 0.292,
+        "y": 0.605,
+        "w": 0.331,
+        "h": 0.049
+      }
+    ]
+  },
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/03-permiso.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/03-permiso-annotated.png",
+    "marks": [
+      {
+        "id": "F-03",
+        "sev": 3,
+        "x": 0.292,
+        "y": 0.603,
+        "w": 0.33,
+        "h": 0.05
+      }
+    ]
+  },
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/04-busqueda.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/04-busqueda-annotated.png",
+    "marks": [
+      {
+        "id": "F-02",
+        "sev": 3,
+        "x": 0.695,
+        "y": 0.232,
+        "w": 0.292,
+        "h": 0.034
+      }
+    ]
+  },
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/05-conversacion.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/05-conversacion-annotated.png",
+    "marks": [
+      {
+        "id": "F-02",
+        "sev": 3,
+        "x": 0.697,
+        "y": 0.229,
+        "w": 0.287,
+        "h": 0.037
+      }
+    ]
+  },
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/06-resultados.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/06-resultados-annotated.png",
+    "marks": [
+      {
+        "id": "F-03",
+        "sev": 3,
+        "x": 0.694,
+        "y": 0.18,
+        "w": 0.291,
+        "h": 0.36
+      },
+      {
+        "id": "F-04",
+        "sev": 2,
+        "x": 0.704,
+        "y": 0.339,
+        "w": 0.264,
+        "h": 0.198
+      }
+    ]
+  },
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/07-extractos.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/07-extractos-annotated.png",
+    "marks": [
+      {
+        "id": "F-05",
+        "sev": 2,
+        "x": 0.702,
+        "y": 0.628,
+        "w": 0.267,
+        "h": 0.029
+      }
+    ]
+  },
+  {
+    "image": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/08-origen.png",
+    "out": "/Users/lombi/Documents/GoodPointv2/ux-audit-2026-12-18-ask-extractos/assets/08-origen-annotated.png",
+    "marks": [
+      {
+        "id": "F-06",
+        "sev": 2,
+        "x": 0.703,
+        "y": 0.305,
+        "w": 0.269,
+        "h": 0.063
+      },
+      {
+        "id": "P-01",
+        "sev": 0,
+        "x": 0.255,
+        "y": 0.535,
+        "w": 0.402,
+        "h": 0.13
+      }
+    ]
+  }
+]

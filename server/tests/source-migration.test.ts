@@ -3,8 +3,8 @@ import Database from "better-sqlite3";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openDatabase } from "../db/index.js";
-import { sources } from "../db/schema.js";
+import { openDatabase } from "../db/sqlite.js";
+import { websource } from "../db/sqlite-schema.js";
 
 it("preserves existing sources when adding card details and reopening the database",()=>{
   const dir=mkdtempSync(join(tmpdir(),"source-migration-"));
@@ -22,11 +22,11 @@ it("preserves existing sources when adding card details and reopening the databa
       .run("old-source","old-research","Original title","https://example.com/old","Original excerpt",0,"2026-01-01");
     sqlite.close();
     store=openDatabase(dir);
-    const original=store.db.select().from(sources).get();
+    const original=store.db.select().from(websource).get();
     expect(original).toMatchObject({id:"old-source",title:"Original title",excerpt:"Original excerpt",siteName:null,explanation:null,author:null});
     store.close();store=undefined;
     store=openDatabase(dir);
-    expect(store.db.select().from(sources).get()).toEqual(original);
+    expect(store.db.select().from(websource).get()).toEqual(original);
   }finally{
     if(sqlite.open)sqlite.close();
     store?.close();

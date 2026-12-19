@@ -100,9 +100,7 @@ export function retrievePassages(text: string, terms: string[], budget: number, 
       if (offset + 1600 >= match[0].length) break;
     }
   }
-  // Short documents fit in one review: include paragraphs with no shared vocabulary too.
-  const fullReview = reviewAll && candidates.reduce((sum, item) => sum + item.text.length, 0) <= budget;
-  const eligible = fullReview ? candidates : candidates.filter(item => item.score > 0);
+  const eligible = reviewAll ? candidates : candidates.filter(item => item.score > 0);
   let chars = 0;
   const passages = eligible.sort((a, b) => b.score - a.score || a.startOffset - b.startOffset)
     .filter(item => {
@@ -111,7 +109,7 @@ export function retrievePassages(text: string, terms: string[], budget: number, 
       return true;
     }).sort((a, b) => a.startOffset - b.startOffset)
     .map((item, index) => ({ ...item, id: index + 1 }));
-  return { passages, totalCandidates: eligible.length, fullReview };
+  return { passages, totalCandidates: eligible.length };
 }
 
 export async function locatePassages(provider: Provider, document: SearchDocument, context: ResearchContext,
@@ -134,9 +132,9 @@ export async function locatePassages(provider: Provider, document: SearchDocumen
   const extractionPrompt = await loadPrompt("document-extraction");
   // The provider conservatively bounds input tokens by UTF-8 bytes. Leave room for JSON and instructions.
   const overhead = Buffer.byteLength(extractionPrompt.text + context.question + context.selectedText, "utf8") + 4096;
-  const budget = Math.min(limits.documentChars, Math.floor((limits.maxInputTokens - overhead) / 6));
+  const budget = Math.min(3200, limits.documentChars, Math.floor((limits.maxInputTokens - overhead) / 6));
   if (budget < 1600) throw new ApiError(422, "CONTEXT_LIMIT", "El límite de contexto no permite revisar pasajes del documento.");
-  const { passages, totalCandidates, fullReview } = retrievePassages(document.extractedText, searchTerms, budget, true);
+  const { passages, totalCandidates } = retrievePassages(document.extractedText, searchTerms, Infinity, true);
   if (!passages.length) return empty("No he encontrado pasajes con los términos buscados en el texto extraído del documento. Esto no descarta que el tema aparezca expresado de otra forma.");
   // Split rejected batches without dropping candidate passages or changing their IDs.
   async function review(batch: typeof passages): Promise<z.infer<typeof extractionSchema>["extracts"]> {
@@ -158,7 +156,18 @@ export async function locatePassages(provider: Provider, document: SearchDocumen
       return [...first, ...second];
     }
   }
-  const result = { extracts: (await review(passages)).slice(0, 8) };
+  // Bound each request proactively instead of waiting for Groq to reject a full review.
+  const extracts: z.infer<typeof extractionSchema>["extracts"] = [];
+  let batch: typeof passages = [], chars = 0;
+  for (const passage of passages) {
+    if (batch.length && chars + passage.text.length > budget) {
+      extracts.push(...await review(batch));
+      batch = []; chars = 0;
+    }
+    batch.push(passage); chars += passage.text.length;
+  }
+  if (batch.length) extracts.push(...await review(batch));
+  const result = { extracts };
   signal.throwIfAborted();
   const verified = result.extracts.map(item => {
     const passage = passages.find(p => p.id === item.passageId);
@@ -172,7 +181,7 @@ export async function locatePassages(provider: Provider, document: SearchDocumen
   }).sort((a, b) => a.start - b.start);
   const combined = [...literal, ...verified.filter(item => !literal.some(prior => item.start < prior.end && item.end > prior.start))].sort((a, b) => a.start - b.start);
   const unique = combined.filter((item, index) => !combined.slice(0, index).some(prior => prior.start === item.start && prior.end === item.end));
-  const scope = `Búsqueda en todo el texto extraído. Términos y variantes: ${searchTerms.join(", ")}. ${literal.length} pasajes con coincidencias de esos términos, conservados literalmente. Pasajes candidatos para revisión temática: ${totalCandidates}; revisados por GPT OSS: ${passages.length}. ${fullReview ? "Se ha enviado todo el texto a revisión temática." : "La revisión temática es parcial por el límite de contexto."} Las coincidencias de términos se incluyen sin selección del modelo; la selección temática es de hasta 8 citas y no garantiza exhaustividad.`;
+  const scope = `Búsqueda en todo el texto extraído. Términos y variantes: ${searchTerms.join(", ")}. ${literal.length} pasajes con coincidencias de esos términos, conservados literalmente. Pasajes candidatos para revisión temática: ${totalCandidates}; revisados por GPT OSS: ${passages.length}. Se ha revisado todo el texto por bloques, en varias llamadas internas cuando es necesario. Las coincidencias de términos se incluyen sin selección del modelo; la selección temática es de hasta 8 citas por bloque y no garantiza exhaustividad.`;
   if (!unique.length) return empty(`${scope}\n\nNo he encontrado extractos pertinentes entre los pasajes revisados.`);
   return empty([scope, ...unique.map((item, index) => `${index + 1}. ${item.location} · caracteres ${item.start + 1}–${item.end}\n«${item.quote}»`)].join("\n\n"));
 }

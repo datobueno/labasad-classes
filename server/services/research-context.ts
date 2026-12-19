@@ -5,10 +5,9 @@ export type HistoryEntry = { role: string; content: string };
 export function buildResearchContext(
   document: typeof documents.$inferSelect,
   input: { question: string; selectedText: string; allowWeb: boolean },
-  highlights: string[], _history: HistoryEntry[], limits: ResearchLimits,
+  highlights: string[], _history: HistoryEntry[], _limits: ResearchLimits,
 ) {
   const text = document.extractedText;
-  const fullDocument = !!text.trim() && text.length <= limits.documentChars;
   const anchor = input.selectedText || highlights[0] || "";
   // Expand only terms/short expressions; long selections keep their original context.
   const term = anchor.trim();
@@ -21,7 +20,7 @@ export function buildResearchContext(
     const right = /[\p{L}\p{N}_]$/u.test(term) ? "(?![\\p{L}\\p{N}_])" : "";
     for (const match of text.matchAll(new RegExp(left + escaped + right, "giu"))) {
       totalOccurrences++;
-      if (fullDocument || occurrences.length < 3) occurrences.push(match.index!);
+      if (occurrences.length < 3) occurrences.push(match.index!);
     }
   }
   // Preserve support for arbitrary passages, including selections crossing paragraphs.
@@ -30,7 +29,6 @@ export function buildResearchContext(
   const separators = [...text.matchAll(/\r?\n[\t ]*\r?\n/g)];
   const ranges: { startOffset: number; endOffset: number }[] = [];
   for (const offset of matches) {
-    if (fullDocument) break;
     let start = 0, end = text.length;
     const length = occurrences.length ? term.length : anchor.length;
     // Blank lines delimit reader paragraphs; single PDF line wraps stay intact.
@@ -43,7 +41,6 @@ export function buildResearchContext(
       ranges.push({ startOffset: start, endOffset: end });
     }
   }
-  if (fullDocument) ranges.push({ startOffset: 0, endOffset: text.length });
   const start = ranges[0]?.startOffset ?? 0;
   const end = ranges.at(-1)?.endOffset ?? 0;
   const warnings: string[] = [];
@@ -51,7 +48,7 @@ export function buildResearchContext(
   if (includedChars > 0 && includedChars < text.length) {
     warnings.push(`Contexto parcial: se han utilizado los intervalos ${ranges.map(range => `${range.startOffset + 1}–${range.endOffset}`).join(", ")} de ${text.length} caracteres del documento activo.`);
   }
-  if (!fullDocument && totalOccurrences > 3) warnings.push(`El término aparece ${totalOccurrences} veces; solo se incluyen los párrafos de las 3 primeras apariciones, sin duplicar párrafos.`);
+  if (totalOccurrences > 3) warnings.push(`El término aparece ${totalOccurrences} veces; solo se incluyen los párrafos de las 3 primeras apariciones, sin duplicar párrafos.`);
   if (!text.trim()) warnings.push("El documento activo no contiene texto extraíble.");
   if (text.trim() && !ranges.length) warnings.push("Selecciona un fragmento del documento para incluir su párrafo como contexto.");
   return {

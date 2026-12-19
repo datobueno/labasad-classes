@@ -1,40 +1,51 @@
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { mkdirSync, readFileSync, readdirSync, existsSync, renameSync } from "node:fs";
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+import { readFileSync, readdirSync, mkdirSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as schema from "./schema.js";
-export function openDatabase(dataDir:string) {
-  mkdirSync(dataDir,{recursive:true});
-  const sqlite=new Database(resolve(dataDir,"database.sqlite"));
-  sqlite.pragma("foreign_keys = ON");
-  sqlite.pragma("journal_mode = WAL");
-  sqlite.pragma("busy_timeout = 5000");
-  sqlite.exec("CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY)");
-  const directory=fileURLToPath(new URL("./migrations/",import.meta.url));
-  for (const name of readdirSync(directory).filter(n=>n.endsWith(".sql")).sort()) {
-    sqlite.transaction(()=>{
-      if(sqlite.prepare("SELECT name FROM _migrations WHERE name=?").get(name))return;
-      sqlite.exec(readFileSync(resolve(directory,name),"utf8"));
-      sqlite.prepare("INSERT INTO _migrations(name) VALUES (?)").run(name);
-    })();
-  }
-  // Reconcile interrupted file operations; preserve unreferenced originals in recovery.
-  const uploads=resolve(dataDir,"uploads"),recovery=resolve(dataDir,"recovery");
-  mkdirSync(uploads,{recursive:true});
-  const names=new Set((sqlite.prepare("SELECT file_path FROM documents").all() as {file_path:string}[]).map(x=>x.file_path));
-  for(const name of readdirSync(uploads)){
-    if(!/^[a-f0-9-]{36}\.(pdf|txt|md)(\.deleting)?$/.test(name))continue;
-    const original=name.replace(/\.deleting$/,"");
-    if(name.endsWith(".deleting")&&names.has(original)&&!existsSync(resolve(uploads,original)))renameSync(resolve(uploads,name),resolve(uploads,original));
-    else if(name.endsWith(".deleting")||!names.has(name)){
-      mkdirSync(recovery,{recursive:true});
-      const target=resolve(recovery,Date.now()+"-"+name);
-      renameSync(resolve(uploads,name),target);
-    }
-  }
-  for(const name of names)if(!existsSync(resolve(uploads,name)))console.error("Missing document file",name);
-  sqlite.prepare("UPDATE research SET status='failed', error='Interrupted by server restart' WHERE status='pending'").run();
-  return {db:drizzle(sqlite,{schema}),close:()=>sqlite.close()};
+
+export function connectDatabase(databaseUrl: string) {
+  const url = new URL(databaseUrl);
+  if (!['postgres:', 'postgresql:'].includes(url.protocol)) throw Error('DATABASE_URL must be a PostgreSQL connection URI');
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!local && url.searchParams.get('sslmode') === 'disable') throw Error('Remote PostgreSQL connections require TLS');
+  if (url.port === '6543') throw Error('Use the Supabase session pooler on port 5432, not the transaction pooler');
+  const client = postgres(databaseUrl, { ssl: local ? false : 'require', prepare: false, max: 3, connect_timeout: 15 });
+  return { client, db: drizzle(client, { schema }), close: () => client.end({ timeout: 5 }) };
 }
-export type Store=ReturnType<typeof openDatabase>["db"];
+
+export async function migrateDatabase(client: ReturnType<typeof postgres>) {
+  const directory = fileURLToPath(new URL('./postgres-migrations/', import.meta.url));
+  await client.begin(async tx => {
+    await tx.unsafe("SELECT pg_advisory_xact_lock(708312450)");
+    await tx.unsafe("CREATE TABLE IF NOT EXISTS _goodpoint_migrations (name TEXT PRIMARY KEY)");
+    for (const name of readdirSync(directory).filter(n => n.endsWith('.sql')).sort()) {
+      if ((await tx.unsafe("SELECT name FROM _goodpoint_migrations WHERE name=$1", [name])).length) continue;
+      await tx.unsafe(readFileSync(resolve(directory, name), 'utf8'));
+      await tx.unsafe("INSERT INTO _goodpoint_migrations(name) VALUES ($1)", [name]);
+    }
+  });
+}
+
+export async function openDatabase(dataDir: string, databaseUrl?: string) {
+  if (!databaseUrl) throw Error('DATABASE_URL is required. See docs/supabase-migration.md. SQLite is preserved and is not modified.');
+  const store = connectDatabase(databaseUrl);
+  try {
+    // Schema changes run explicitly through the migration command, never at startup.
+    await store.client`SELECT name FROM _goodpoint_migrations WHERE name='0003_document_order.sql'`.then(rows => {
+      if (!rows.length) throw Error('Run the PostgreSQL migration before starting GoodPoint');
+    });
+    mkdirSync(resolve(dataDir, 'uploads'), { recursive: true });
+    // Report missing originals without moving shared files or modifying remote research jobs.
+    const docs = await store.db.select({ filePath: schema.documents.filePath }).from(schema.documents);
+    for (const {filePath} of docs) {
+      if (!existsSync(resolve(dataDir, 'uploads', filePath))) console.error('Missing document file', filePath);
+    }
+    return store;
+  } catch (error) {
+    await store.close();
+    throw error;
+  }
+}
+export type Store = ReturnType<typeof connectDatabase>['db'];

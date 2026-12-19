@@ -9,7 +9,7 @@ import { ApiError } from "../middleware/errors.js";
 const signal = () => new AbortController().signal;
 describe("document passage search", () => {
   it("splits oversized reviews and retains exact passages and IDs from both halves", async () => {
-    const text = "Una voz artificial responde.\n\nLa interfaz parece humana.";
+    const text = "Una agencia artificial responde.\n\nLa agencia parece humana.";
     const p = fakeProvider();
     const reviewed: number[] = [];
     p.json.mockResolvedValueOnce({ terms: ["agencia"] }).mockImplementation(async (_prompt, data) => {
@@ -19,12 +19,43 @@ describe("document passage search", () => {
     });
     const result = await locatePassages(p, document(text), context(), usage(), signal(), limits());
     expect(reviewed).toEqual([1, 2]);
-    expect(result.answer).toContain("«Una voz artificial responde.»");
-    expect(result.answer).toContain("«La interfaz parece humana.»");
+    expect(result.answer).toContain("«Una agencia artificial responde.»");
+    expect(result.answer).toContain("«La agencia parece humana.»");
     expect(result.answer).toContain("revisados por GPT OSS: 2");
   });
+  it("batches relevant passages before calling the provider and preserves distant literal matches", async () => {
+    const text = "Unrelated introduction.\n\n" + Array.from({ length: 30 }, (_, i) => `memoria ${i}: ` + "contexto ".repeat(150)).join("\n\n");
+    const p = fakeProvider();
+    p.json.mockResolvedValueOnce({ terms: ["memoria"] }).mockImplementation(async (_prompt, data) => {
+      expect(data.passages.reduce((sum: number, item: { text: string }) => sum + item.text.length, 0)).toBeLessThanOrEqual(3200);
+
+      return { extracts: [{ passageId: data.passages[0].id }] };
+    });
+    const result = await locatePassages(p, document(text), context(), usage(), signal(), limits());
+    expect(p.json.mock.calls.length).toBeGreaterThan(2);
+    const reviewed = p.json.mock.calls.slice(1).flatMap(call => call[1].passages);
+    expect(reviewed.map(item => item.text).join("\n\n")).toBe(text);
+    expect(new Set(reviewed.map(item => item.id)).size).toBe(reviewed.length);
+    expect(result.answer).toContain(`revisados por GPT OSS: ${reviewed.length}`);
+    expect(result.answer).toContain("memoria 29:");
+    expect(result.answer).toContain("Se ha revisado todo el texto por bloques");
+  });
+  it("merges thematic selections from late batches without truncating them to the first eight", async () => {
+    const paragraphs = Array.from({ length: 12 }, (_, i) => `Passage ${i}: ` + "A person talks to an artificial voice. ".repeat(30));
+    const p = fakeProvider();
+    const u = usage();
+    p.json.mockResolvedValueOnce({ terms: ["anthropomorphism"] }).mockImplementation(async (_prompt, data, consumption) => {
+      consumption.inputTokens += 10;
+      return { extracts: data.passages.map((item: { id: number }) => ({ passageId: item.id })) };
+    });
+    const result = await locatePassages(p, document(paragraphs.join("\n\n")), context(), u, signal(), limits());
+    for (const paragraph of paragraphs) expect(result.answer).toContain(`«${paragraph}»`);
+    expect(result.answer.match(/«/g)).toHaveLength(12);
+    expect(result.answer).toContain("revisados por GPT OSS: 12");
+    expect(u.inputTokens).toBe((p.json.mock.calls.length - 1) * 10);
+  });
   it("does not split unrelated provider failures or an indivisible oversized passage", async () => {
-    for (const [text, code] of [["Primero.\n\nSegundo.", "PROVIDER_QUOTA"], ["Un único párrafo.", "CONTEXT_LIMIT"]]) {
+    for (const [text, code] of [["Primera agencia.\n\nSegunda agencia.", "PROVIDER_QUOTA"], ["Una única agencia.", "CONTEXT_LIMIT"]]) {
       const p = fakeProvider();
       p.json.mockResolvedValueOnce({ terms: ["agencia"] }).mockRejectedValue(new ApiError(422, code, "Failure"));
       await expect(locatePassages(p, document(text), context(), usage(), signal(), limits())).rejects.toMatchObject({ code });
@@ -34,26 +65,25 @@ describe("document passage search", () => {
   it.each([
     "busca en este doc referencias a maquinas que se asemejean a los humanos",
     "«busca en este\n  doc referencias a maquinas que se asemejean a los humanos",
-  ])("searches the full Who am AI document for the recorded request: %s", async question => {
+  ])("reviews the entire Who am AI document in bounded requests for the recorded request: %s", async question => {
     const source = JSON.parse(await readFile(new URL("../../src/document.json", import.meta.url), "utf8")) as {
       sections: { title: string; paragraphs: string[] }[];
     };
     const text = source.sections.flatMap(section => [section.title, ...section.paragraphs]).join("\n\n");
     const d = document(text);
     const c = buildResearchContext(d, { question, selectedText: source.sections[0].paragraphs[0], allowWeb: false }, [], [], limits());
-    expect(c.document).toBe(text);
-    expect(c.coverage.warnings).toEqual([]);
+    expect(c.document).toBe(source.sections[0].paragraphs[0]);
+    expect(c.coverage.warnings.join(" ")).toContain("Contexto parcial");
     const p = fakeProvider();
     p.json.mockResolvedValueOnce({ terms: ["máquinas humanas", "human-like"] })
-      .mockImplementationOnce(async (_prompt, data) => {
+      .mockImplementation(async (_prompt, data) => {
         const passage = data.passages.find((item: { text: string }) => item.text.includes("astonishingly human-like dialogue"));
-        expect(passage).toBeDefined();
-        expect(data.passages.map((item: { text: string }) => item.text).join("\n\n")).toBe(text);
-        return { extracts: [{ passageId: passage.id }] };
+        expect(data.passages.map((item: { text: string }) => item.text).join("\n\n")).not.toBe(text);
+        return { extracts: passage ? [{ passageId: passage.id }] : [] };
       });
     const result = await investigate(p, c, usage(), [], signal(), limits(), d);
     expect(result.answer).toContain(`«${source.sections[1].paragraphs[0]}»`);
-    expect(result.answer).toContain("todo el texto a revisión temática");
+    expect(result.answer).toContain("Se ha revisado todo el texto por bloques");
     expect(result.answer).not.toContain("Contexto parcial");
     expect(p.search).not.toHaveBeenCalled();
     expect(p.scrape).not.toHaveBeenCalled();
@@ -120,7 +150,7 @@ describe("document passage search", () => {
     expect(result.answer).toContain("«La memoria cambia.»");
   });
   it("copies selected passages from source with punctuation and line breaks, deduplicating IDs", async () => {
-    const quote = "Una voz dice “yo” y parece humana.\nNo implica conciencia ni intención.";
+    const quote = "Anthropomorphism: una voz dice “yo” y parece humana.\nNo implica conciencia ni intención.";
     const text = "Introducción.\n\n" + quote;
     const p = fakeProvider();
     p.json.mockResolvedValueOnce({ terms: ["anthropomorphism"] })
@@ -129,19 +159,19 @@ describe("document passage search", () => {
     expect(result.answer).toContain(`«${quote}»`);
     expect(result.answer).toContain(`caracteres ${text.indexOf(quote) + 1}–${text.length}`);
     expect(result.answer.match(/«/g)).toHaveLength(1);
-    expect(result.answer).toContain("0 pasajes con coincidencias");
+    expect(result.answer).toContain("1 pasajes con coincidencias");
   });
-  it("reviews a whole short document, including sections without the search vocabulary", async () => {
+  it("reviews paragraphs without matching vocabulary within the same query", async () => {
     const text = "Anthropomorphic projection shapes perceived identity.\n\nAnthropomorphism in everyday interfaces\n\nNames and portraits suggest a social partner.\n\nPeople speak to printers and apologise to objects.\n\nThese cues do not eliminate anthropomorphism.";
     const p = fakeProvider();
     p.json.mockResolvedValueOnce({ terms: ["antropomorfismo", "anthropomorphism"] })
-      .mockResolvedValueOnce({ extracts: [{ passageId: 3 }, { passageId: 4 }] });
+      .mockResolvedValueOnce({ extracts: [{ passageId: 1 }] });
     const result = await locatePassages(p, document(text), { ...context(), question: "extrer los secciones donde se hable de antropomorfismo" }, usage(), signal(), limits());
     expect(p.json.mock.calls[1][1].passages).toHaveLength(5);
     expect(result.answer).toContain("«Anthropomorphic projection shapes perceived identity.»");
-    expect(result.answer).toContain("«Names and portraits suggest a social partner.»");
-    expect(result.answer).toContain("«People speak to printers and apologise to objects.»");
-    expect(result.answer).toContain("todo el texto a revisión");
+    expect(result.answer).not.toContain("«Names and portraits suggest a social partner.»");
+    expect(result.answer).not.toContain("«People speak to printers and apologise to objects.»");
+    expect(result.answer).toContain("Se ha revisado todo el texto por bloques");
   });
   it("preserves explicit wording when query generation omits it", async () => {
     const p = fakeProvider();
@@ -155,13 +185,11 @@ describe("document passage search", () => {
     const paragraph = "A sentence with enough introductory context. " + "x ".repeat(150) + "anthropomorphism is discussed here.";
     expect(literalPassages(paragraph, ["anthropomorphism"])[0].quote).toBe(paragraph);
   });
-  it("reviews more than twenty paragraphs when they all fit, and reports partial coverage otherwise", () => {
+  it("retains all relevant candidates when the review budget fits", () => {
     const text = Array.from({ length: 30 }, (_, i) => `Paragraph ${i} about social interfaces.`).join("\n\n");
-    const full = retrievePassages(text, ["interfaces"], 5000, true);
-    expect(full.fullReview).toBe(true);
+    const full = retrievePassages(text, ["interfaces"], 5000);
     expect(full.passages).toHaveLength(30);
-    const partial = retrievePassages(text, ["interfaces"], 200, true);
-    expect(partial.fullReview).toBe(false);
+    const partial = retrievePassages(text, ["interfaces"], 200);
     expect(partial.passages.length).toBeLessThan(30);
   });
   it("retains offsets, accents, line wraps and distant mentions within one paragraph", () => {
@@ -207,7 +235,7 @@ describe("document passage search", () => {
     p.json.mockResolvedValueOnce({ terms: ["inexistente"] }).mockResolvedValueOnce({ extracts: [] });
     expect((await locatePassages(p, document(), context(), usage(), signal(), limits())).answer).toContain("No he encontrado extractos pertinentes");
     expect(p.json).toHaveBeenCalledTimes(2);
-    p.json.mockResolvedValueOnce({ terms: [] });
+    p.json.mockReset().mockResolvedValueOnce({ terms: [] });
     expect((await locatePassages(p, document(), context(), usage(), signal(), limits())).answer).toContain("tema");
     expect((await locatePassages(p, document(""), context(), usage(), signal(), limits())).answer).toContain("no contiene texto");
     p.mock = true;

@@ -11,6 +11,8 @@ export type EntradaSubrayado = ComponentProps<typeof Subrayado> & {
 type ListaSubrayadosProps = {
   subrayados: readonly EntradaSubrayado[];
   total?: number;
+  titulo?: string;
+  mensajeVacio?: string;
   sourceId?: string;
   activeId?: string | null;
   onNavigate?: (id: string) => void;
@@ -44,6 +46,8 @@ function Esqueleto() {
 export function ListaSubrayados({
   subrayados,
   total,
+  titulo = "Subrayados",
+  mensajeVacio = "Todavía no hay subrayados. Selecciona un pasaje en el lector para que aparezca aquí.",
   sourceId,
   activeId,
   onNavigate,
@@ -58,7 +62,7 @@ export function ListaSubrayados({
   return (
     <section className="lista-subrayados" aria-labelledby={titleId}>
       <header className="lista-cabecera">
-        <h1 id={titleId}>Subrayados{cantidad !== undefined && ` · ${cantidad}`}</h1>
+        <h1 id={titleId}>{titulo}{cantidad !== undefined && ` · ${cantidad}`}</h1>
         {carga?.etiqueta && (
           <p role="status" className="lista-actividad">
             {carga.indicador && <img src={`${import.meta.env.BASE_URL}assets/lista-cargando.svg`} alt="" width="16" height="16" />}
@@ -93,7 +97,7 @@ export function ListaSubrayados({
             <Reintentar onClick={error.reintentar} />
           </div>
         )}
-        {vacio && <Mensaje>Todavía no hay subrayados. Selecciona un pasaje en el lector para que aparezca aquí.</Mensaje>}
+        {vacio && <Mensaje>{mensajeVacio}</Mensaje>}
         {(vacio || (error && subrayados.length === 0)) && volverAlLector && (
           <Button className="action lista-volver" variant="ghost" size="sm" onClick={volverAlLector}>
             Volver al lector

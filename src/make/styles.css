@@ -372,3 +372,7 @@ button, input { font: inherit; }
   cursor: default;
   background: #fff;
 }
+
+.folder-selector { position: static; }
+.folder-feedback { position: absolute; top: 100%; right: 0; width: 240px; z-index: 3; background: #fff; font-size: 12px; line-height: 18px; }
+.folder-feedback:not(:empty) { padding: 8px; border: 1px solid var(--border); border-radius: 6px; }

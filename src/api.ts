@@ -1,11 +1,11 @@
 export const apiBase=(import.meta.env.VITE_API_BASE_URL||"http://localhost:8787").replace(/\/$/,"")+"/api";
-export type DocumentRecord={id:string;folderId:string|null;title:string;authors:string;mimeType:string;extractionStatus:string};
+export type DocumentRecord={id:string;folderId:string|null;title:string;authors:string;mimeType:string;extractionStatus:string;position?:number};
 export type Page={page:number;startOffset:number;text:string};
 export type FolderRecord={id:string;parentId:string|null;name:string};
 export type HighlightRecord={id:string;selectedText:string;page:number|null;startOffset:number;endOffset:number;anchor:{prefix:string;suffix:string};color:string;note:string;isFavorite:boolean;questionIds:string[]};
 export type QuestionRecord={id:string;content:string};
-export type SourceRecord={id:string;title:string;url:string;excerpt:string;siteName?:string|null;explanation?:string|null;author?:string|null};
-export type MessageRecord={id:string;role:"user"|"assistant";content:string;research?:{status:string;error?:string|null;sources:SourceRecord[]}|null};
+export type WebSourceRecord={id:string;title:string;url:string;excerpt:string;siteName?:string|null;explanation?:string|null;author?:string|null};
+export type MessageRecord={id:string;role:"user"|"assistant";content:string;research?:{status:string;error?:string|null;websources:WebSourceRecord[]}|null};
 export async function api<T>(path:string,method="GET",body?:unknown,signal?:AbortSignal):Promise<T>{
   const multipart=body instanceof FormData;
   let response:Response;

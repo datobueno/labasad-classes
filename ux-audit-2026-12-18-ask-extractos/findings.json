@@ -1,0 +1,128 @@
+[
+  {
+    "id": "F-01",
+    "sev": 3,
+    "title": "No hay una entrada visible a Ask al abrir el lector",
+    "check": "CTA-AMBIGUITY",
+    "heuristics": "Nielsen #6; Norman: Discoverability; Fogg: Prompt",
+    "screen": "01-inicio.png",
+    "box": [
+      0.25,
+      0.59,
+      0.42,
+      0.18
+    ],
+    "evidence": "En la vista inicial no aparece ningún campo ni botón con el nombre Ask o Preguntar. En 02-ask.png aparece «Ask something» sobre una selección de texto.",
+    "impact": "Inés debe descubrir una acción previa que no se explica para empezar a recuperar una idea que recuerda. La evidencia solo demuestra esta entrada por selección; no excluye otros accesos no observados.",
+    "recommendation": "Mostrar «Buscar extractos en este documento» de forma persistente, sin exigir seleccionar texto. Mantener la selección como contexto opcional.",
+    "effort": "M"
+  },
+  {
+    "id": "F-02",
+    "sev": 3,
+    "title": "La conversación y los permisos quedan recortados",
+    "check": "FORM-FRICTION",
+    "heuristics": "Nielsen #1 y #9; B&S: Guidance/Legibility; Shneiderman #3",
+    "screen": "04-busqueda.png",
+    "box": [
+      0.695,
+      0.232,
+      0.292,
+      0.034
+    ],
+    "evidence": "Sobre la primera tarjeta hay una franja mínima: se ve el inicio del permiso de envío y la siguiente línea queda cortada. En 05-conversacion.png la misma franja muestra solo el permiso de Firecrawl; en 06-resultados.png, solo «Conversación».",
+    "impact": "La decisión de consentimiento, la pregunta y los mensajes compiten por un espacio que no permite leerlos juntos. La persona puede no encontrar qué debe hacer para continuar ni confirmar qué se ha buscado.",
+    "recommendation": "Reservar altura suficiente para pregunta, estado y consentimiento; situar el permiso junto a Ask antes del primer envío. Separar el historial plegable del estado de la consulta actual.",
+    "effort": "M"
+  },
+  {
+    "id": "F-03",
+    "sev": 3,
+    "title": "El total no distingue los resultados de la consulta actual",
+    "check": "RECALL-TAX",
+    "heuristics": "Nielsen #1 y #6; G-P #2; Miller’s Law",
+    "screen": "06-resultados.png",
+    "box": [
+      0.694,
+      0.18,
+      0.291,
+      0.36
+    ],
+    "evidence": "03-permiso.png muestra la consulta «Busca extractos sobre memoria en este documento» y 6 resultados previos. Tras el envío, 06-resultados.png muestra 11 resultados y conserva primero el pasaje sobre Deepseek/GPT-4/Claude/Gemini. No hay agrupación por pregunta ni etiqueta de consulta activa visible.",
+    "impact": "Inés no puede atribuir con claridad cada conjunto de pasajes a su búsqueda de memoria. El total acumulado puede interpretarse como respuesta a la última pregunta.",
+    "recommendation": "Presentar primero los resultados de la última pregunta con su texto y contador; agrupar los anteriores por consulta o añadir un selector «Última búsqueda / Toda la conversación».",
+    "effort": "M"
+  },
+  {
+    "id": "F-04",
+    "sev": 2,
+    "title": "Abrir el pasaje en su origen no tiene una acción explícita",
+    "check": "FAKE-AFFORDANCE",
+    "heuristics": "Norman: Signifiers; Nielsen #6; Content #3",
+    "screen": "06-resultados.png",
+    "box": [
+      0.704,
+      0.339,
+      0.264,
+      0.198
+    ],
+    "evidence": "El extracto aparece como texto de lectura. Las acciones visibles son «Añadir a pregunta» y una estrella; no aparece «Ver en el documento». En 08-origen.png, tras abrirlo, el pasaje sí queda subrayado en la tarjeta y marcado en el lector.",
+    "impact": "Se puede pasar por alto el camino para verificar una cita, una tarea central de la proto-persona. No se afirma que la tarjeta sea inoperante: el salto al origen se comprobó.",
+    "recommendation": "Añadir «Ver en el documento» como enlace visible junto a la ubicación y conservar el foco visual del pasaje.",
+    "effort": "S"
+  },
+  {
+    "id": "F-05",
+    "sev": 2,
+    "title": "La ubicación prioriza offsets técnicos sobre la fuente",
+    "check": "JARGON-LEAK",
+    "heuristics": "Nielsen #2; B&S: Significance of codes; Content #1",
+    "screen": "07-extractos.png",
+    "box": [
+      0.702,
+      0.628,
+      0.267,
+      0.029
+    ],
+    "evidence": "El pie del extracto muestra «Página 1, párrafo 16 · caracteres 6015–6530»; la tarjeta no repite el título ni el autor de la fuente. El documento activo sí se identifica en la cabecera general.",
+    "impact": "Los números de caracteres añaden carga al escanear y la procedencia depende de recordar el documento abierto. En esta prueba de un solo documento es una fricción menor, no una atribución errónea demostrada.",
+    "recommendation": "Mostrar título abreviado, autor y página/sección. Reservar offsets de caracteres para un detalle técnico secundario.",
+    "effort": "S"
+  },
+  {
+    "id": "F-06",
+    "sev": 2,
+    "title": "Un encabezado aislado se presenta como extracto",
+    "check": "OVERLOAD",
+    "heuristics": "Nielsen #8; G-P #8; Content #4",
+    "screen": "08-origen.png",
+    "box": [
+      0.703,
+      0.305,
+      0.269,
+      0.063
+    ],
+    "evidence": "La tarjeta «Memory, context, and continuity» contiene únicamente ese encabezado y la ubicación del párrafo 10, con el mismo tratamiento que los pasajes con contenido.",
+    "impact": "Obliga a abrir un resultado para obtener evidencia sustantiva y resta capacidad de comparación en la lista estrecha.",
+    "recommendation": "Usar el encabezado como contexto de sección del párrafo siguiente, o identificarlo como «Sección» en lugar de contarlo como extracto.",
+    "effort": "M"
+  },
+  {
+    "id": "F-07",
+    "sev": 2,
+    "title": "Ask no explica en español qué se puede buscar",
+    "check": "CTA-AMBIGUITY",
+    "heuristics": "Nielsen #2 y #10; Content #2 y #10",
+    "screen": "02-ask.png",
+    "box": [
+      0.292,
+      0.605,
+      0.331,
+      0.049
+    ],
+    "evidence": "El campo dice «Ask something», mientras las acciones de la interfaz dicen «Añadir subrayado», «Añadir a pregunta» y «Editar nota y color». No hay un ejemplo visible de búsqueda de extractos.",
+    "impact": "El campo no enseña a formular una pregunta de recuperación ni aclara si busca en el documento, en subrayados o en la web.",
+    "recommendation": "Usar «Busca extractos en este documento…» y ofrecer un ejemplo breve: «¿Dónde se habla de memoria?». Indicar el alcance junto al campo.",
+    "effort": "S"
+  }
+]

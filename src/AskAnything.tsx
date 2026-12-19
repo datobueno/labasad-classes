@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, type MessageRecord, type SourceRecord } from "./api";
+import { api, type MessageRecord, type WebSourceRecord } from "./api";
 import { ReaderComposer } from "./ReaderComposer";
 import { Button } from "./make/components/ui/button";
 import { ConversationView } from "./ConversationView";
@@ -119,7 +119,7 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
       const activeDocumentId = resolvedDocumentId.current ?? await prepareDocument?.(controller.signal);
       if (!activeDocumentId) throw Error("No hay un documento disponible para investigar.");
       resolvedDocumentId.current = activeDocumentId;
-      const result = await api<{ conversationId: string; answer: string; sources: SourceRecord[] }>("/research", "POST", {
+      const result = await api<{ conversationId: string; answer: string; websources: WebSourceRecord[] }>("/research", "POST", {
         question, documentId: activeDocumentId, conversationId: session.conversationId, selectedText, highlightIds, allowExternal, allowWeb,
       }, controller.signal);
       if (controller.signal.aborted) return;
@@ -127,7 +127,7 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
       const localMessageId = crypto.randomUUID();
       setMessages(previous => [...previous,
         { id: `${localMessageId}-question`, role: "user", content: question },
-        { id: `${localMessageId}-answer`, role: "assistant", content: result.answer, research: { status: "completed", sources: result.sources } },
+        { id: `${localMessageId}-answer`, role: "assistant", content: result.answer, research: { status: "completed", websources: result.websources } },
       ]);
       onValueChange("");
       const [history, list] = await Promise.all([
@@ -155,29 +155,31 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
       id: passage.id, excerpt: passage.excerpt, location: passage.location, preguntas,
       onLocate: onLocatePassage ? () => onLocatePassage(passage) : undefined,
     })),
-    ...displayedMessages.flatMap(message => message.role === "assistant" ? (message.research?.sources ?? []).map(source => ({
-    id: source.id, siteName: source.siteName || sourceSiteName(source.url), excerpt: source.explanation || source.excerpt || source.title,
-    author: source.author || undefined, url: source.url, preguntas,
+    ...displayedMessages.flatMap(message => message.role === "assistant" ? (message.research?.websources ?? []).map(websource => ({
+    id: websource.id, siteName: websource.siteName || websourceSiteName(websource.url), excerpt: websource.explanation || websource.excerpt || websource.title,
+    author: websource.author || undefined, url: websource.url, preguntas,
   })) : []),
   ];
 
   return <ConversationView results={results} pending={pending}>
       <div className="ask-anything">
-        <label>Conversación<select disabled={pending || historyLoading} value={conversationId ?? ""} onChange={event => void changeConversation(event.target.value || null)}>
+        <label className="ask-conversation-select">Conversación<select disabled={pending || historyLoading} value={conversationId ?? ""} onChange={event => void changeConversation(event.target.value || null)}>
           <option value="">Nueva conversación</option>
           {conversations.map((conversation, index) => <option key={conversation.id} value={conversation.id}>Conversación {conversations.length - index}</option>)}
         </select></label>
         {mode === "mock" && <p role="status">Modo de prueba: sin consultas externas.</p>}
         {historyLoading && <p role="status">Cargando conversaciones…</p>}
-        <div aria-live="polite">{displayedMessages.map(message => <div key={message.id} className="ask-message">
+        <div className="ask-messages" aria-live="polite">{displayedMessages.map(message => <div key={message.id} className="ask-message" data-role={message.role}>
           <strong>{message.role === "user" ? "Tú" : "Respuesta"}</strong>
           <p style={{ whiteSpace: "pre-wrap" }}>{message.documentResults?.summary ?? message.content}</p>
           {message.research?.status === "failed" && <p>{message.research.error === "RESEARCH_CANCELLED" ? "Investigación cancelada." : "Investigación no completada."}</p>}
         </div>)}</div>
         {selectedText && <div className="ask-context">Selección: {selectedText.slice(0, 150)} <Button type="button" variant="ghost" onClick={clearSelection}>Quitar</Button></div>}
         {highlightIds.length > 0 && <p>{highlightIds.length} subrayados como contexto.</p>}
-        {mode === "live" && <label><input type="checkbox" disabled={pending} checked={allowExternal} onChange={event => { setAllowExternal(event.target.checked); if (!event.target.checked) setAllowWeb(false); }} />Permitir enviar la pregunta y el contexto del documento a GroqCloud, incluidos los pasajes encontrados al buscar dentro del documento.</label>}
-        <label><input type="checkbox" checked={allowWeb} disabled={pending || (mode !== "mock" && !allowExternal)} onChange={event => setAllowWeb(event.target.checked)} />Permitir búsquedas públicas generadas en Firecrawl.</label>
+        <div className="ask-permissions">
+          {mode === "live" && <label><input type="checkbox" disabled={pending} checked={allowExternal} onChange={event => { setAllowExternal(event.target.checked); if (!event.target.checked) setAllowWeb(false); }} /><span>Permitir enviar la pregunta y el contexto del documento a GroqCloud, incluidos los pasajes encontrados al buscar dentro del documento.</span></label>}
+          <label><input type="checkbox" checked={allowWeb} disabled={pending || (mode !== "mock" && !allowExternal)} onChange={event => setAllowWeb(event.target.checked)} /><span>Permitir búsquedas públicas generadas en Firecrawl.</span></label>
+        </div>
         {pending && <Button type="button" variant="ghost" onClick={() => active.current?.abort()}>Cancelar</Button>}
         {!online && <p role="status">Sin conexión. El borrador se conserva.</p>}
         {error && <p role="alert">{error}</p>}
@@ -187,7 +189,7 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
   </ConversationView>;
 }
 
-function sourceSiteName(url: string) {
+function websourceSiteName(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, ""); }
   catch { return "Fuente original"; }
 }

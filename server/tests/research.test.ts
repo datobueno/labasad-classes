@@ -59,14 +59,14 @@ describe("research prompts and context", () => {
     const multi = buildResearchContext(document("Before.\n\nFirst.\n\nSecond.\n\nAfter."), { question: "Why?", selectedText: "First.\n\nSecond.", allowWeb: true }, [], [], { ...limits(), documentChars: 1 });
     expect(multi.document).toBe("First.\n\nSecond.");
   });
-  it("passes the complete document to both model stages", async () => {
+  it("passes only the first three matching contexts to both model stages", async () => {
     const p = fakeProvider();
     const c = buildResearchContext(document("ELIZA first.\n\nELIZA second.\n\nELIZA third.\n\nELIZA fourth."), { question: "Evidence?", selectedText: "ELIZA", allowWeb: true }, [], [], limits());
     await investigate(p, c, usage(), [], signal(), limits());
     expect(p.json).toHaveBeenCalledTimes(2);
     for (const call of p.json.mock.calls) {
-      expect(call[1].document).toBe("ELIZA first.\n\nELIZA second.\n\nELIZA third.\n\nELIZA fourth.");
-      expect(call[1].coverage).toMatchObject({ totalOccurrences: 4, includedOccurrences: 4, warnings: [] });
+      expect(call[1].document).toBe("ELIZA first.\n\nELIZA second.\n\nELIZA third.");
+      expect(call[1].coverage).toMatchObject({ totalOccurrences: 4, includedOccurrences: 3 });
     }
   });
   it("preserves a full long paragraph rather than cutting a fixed character window", () => {
@@ -79,12 +79,13 @@ describe("research prompts and context", () => {
     expect(result.document).toBe("Highlighted paragraph.");
     expect(result.selectedText).toBe("Highlighted");
   });
-  it.each(["", "selected", "missing selection"])("includes the entire document within budget with selection %j", selectedText => {
+  it.each(["", "selected", "missing selection"])("never adds the entire document just because it fits the budget with selection %j", selectedText => {
     const text = "Introduction.\n\n" + "selected context. ".repeat(800) + "\n\nFinal reference.";
     const result = buildResearchContext(document(text), { question: "Find references", selectedText, allowWeb: false }, [], [], { ...limits(), documentChars: text.length });
-    expect(result.document).toBe(text);
+    expect(result.document).toBe(selectedText === "selected" ? "selected context. ".repeat(800) : "");
     expect(result.selectedText).toBe(selectedText);
-    expect(result.coverage).toMatchObject({ startOffset: 0, endOffset: text.length, totalChars: text.length, ranges: [{ startOffset: 0, endOffset: text.length }], warnings: [] });
+    expect(result.coverage.totalChars).toBe(text.length);
+    expect(result.coverage.warnings.length).toBeGreaterThan(0);
   });
   it("retains partial-context warnings when the document exceeds the budget", () => {
     const result = buildResearchContext(document("Before.\n\nSelected.\n\nAfter."), { question: "Why?", selectedText: "Selected", allowWeb: false }, [], [], { ...limits(), documentChars: 10 });

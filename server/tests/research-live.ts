@@ -10,7 +10,7 @@ if (!process.env.GROQ_API_KEY || !process.env.FIRECRAWL_API_KEY) {
 } else {
   const text = "Solar photovoltaic generation is intermittent. Batteries can store surplus energy for later use.";
   const limits = { ...researchLimits(), maxQueries: 1, resultsPerQuery: 2, maxScrapes: 1, sourceChars: 4000, retries: 0 };
-  const context = buildResearchContext({ id: "public-smoke-test", title: "Public energy research", authors: "", folderId: null,
+  const context = buildResearchContext({ id: "public-smoke-test", position: 0, title: "Public energy research", authors: "", folderId: null,
     filePath: "unused.txt", mimeType: "text/plain", extractedText: text, pages: [{ page: 1, startOffset: 0, text }],
     extractionStatus: "ready", size: text.length, createdAt: "", updatedAt: "" },
   { question: "¿Qué evidencia pública respalda el uso descrito de baterías?", selectedText: "", allowWeb: true }, [], [], limits);
@@ -21,5 +21,5 @@ if (!process.env.GROQ_API_KEY || !process.env.FIRECRAWL_API_KEY) {
   assert.ok(result.answer.trim());
   assert.ok(result.evidence.length > 0, "No usable external evidence was returned");
   assert.ok(usage.searchCalls <= 1 && usage.scrapeCalls <= 1);
-  console.log("PASS: live GPT-OSS → Firecrawl → GPT-OSS with validated citations.", { queries: queries.length, sources: result.evidence.length, usage });
+  console.log("PASS: live GPT-OSS → Firecrawl → GPT-OSS with validated citations.", { queries: queries.length, websources: result.evidence.length, usage });
 }

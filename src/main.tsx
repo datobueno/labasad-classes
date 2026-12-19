@@ -18,6 +18,7 @@ import "./research.css";
 type LocalHighlight = EntradaSubrayado & { startOffset: number; endOffset: number };
 
 const demoHighlights: LocalHighlight[] = walkthrough.highlights.map(highlight => ({
+  exportSource: { sourceId: exampleSource.id, highlightId: highlight.id, text: highlight.selectedText, page: highlight.page, document: exampleSource.document.title, author: exampleSource.document.authors },
   id: highlight.id,
   startOffset: highlight.startOffset,
   endOffset: highlight.endOffset,
@@ -33,6 +34,7 @@ const narrowReader = "(max-width: 900px)";
 
 function Reader() {
   const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia(narrowReader).matches);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [source, setSource] = useState<LibrarySource>(exampleSource);
   const [activePanel, setActivePanel] = useState<"chat" | "highlights" | null>("highlights");
   const highlightsOpen = activePanel === "highlights";
@@ -74,20 +76,14 @@ function Reader() {
   const questionOptions = source.remote ? questions.map(question => ({ id: question.id, texto: question.content }))
     : walkthrough.questions.map(question => ({ id: question.id, texto: question.content }));
   const highlightEntries: EntradaSubrayado[] = source.remote ? orderedRemoteHighlights.map(highlight => ({
+    exportSource: { sourceId: source.id, highlightId: highlight.id, text: highlight.selectedText, page: highlight.page, document: reading.title, author: reading.authors },
     id: highlight.id, pagina: highlight.page ?? 1, textoOriginal: `«${highlight.selectedText}»`,
     favoriteValue: highlight.isFavorite, linkedQuestionIds: highlight.questionIds,
     noteValue: highlight.note, colorValue: highlight.color, preguntas: questionOptions,
     guardandoPreguntas: mutating,
     onFavoriteChange: value => void mutateHighlight(highlight.id, { isFavorite: value }),
     onQuestionsChange: questionIds => void mutateHighlight(highlight.id, { questionIds }),
-    onEdit: patch => mutateHighlight(highlight.id, patch),
-  })) : highlights.map(({ startOffset, endOffset, ...entry }) => ({ ...entry,
-    onEdit: async ({ note, color }) => {
-      setHighlightsBySource(current => ({ ...current, [source.id]: (current[source.id] ?? []).map(highlight =>
-        highlight.id === entry.id ? { ...highlight, noteValue: note, colorValue: color } : highlight) }));
-      return true;
-    },
-  }));
+  })) : highlights.map(({ startOffset, endOffset, ...entry }) => entry);
 
   function navigateHighlight(id: string, from: "text" | "list") {
     setLocatedPassage(null);
@@ -208,7 +204,8 @@ function Reader() {
     if (!passage) return;
     if(source.remote){if(!offsets)return;const id=source.id;try{await api("/documents/"+id+"/highlights","POST",{selectedText:passage,...offsets});await loadAnnotations(id);if(activeSource.current===id){setActivePanel("highlights");window.getSelection()?.removeAllRanges();setPassage("");setOffsets(null);}}catch(e){if(activeSource.current===id)setError(String(e));}return;}
     if (!offsets) return;
-    const entry: LocalHighlight = { id: crypto.randomUUID(), pagina: offsets.page, textoOriginal: `«${passage}»`,
+    const highlightId = crypto.randomUUID();
+    const entry: LocalHighlight = { exportSource: { sourceId: source.id, highlightId, text: passage, page: offsets.page, document: reading.title, author: reading.authors }, id: highlightId, pagina: offsets.page, textoOriginal: `«${passage}»`,
       startOffset: offsets.startOffset, endOffset: offsets.endOffset, colorValue: "#fff09b" };
     setHighlightsBySource((current) => ({
       ...current,
@@ -281,6 +278,8 @@ function Reader() {
 
       <div className="reader-body" data-sidebar={sidebarOpen} data-panel-open={activePanel !== null}>
         <LibrarySidebar expanded={sidebarOpen} onExpandedChange={setSidebarOpen}
+          favoritesOpen={favoritesOnly && highlightsOpen}
+          onFavoritesChange={() => { setFavoritesOnly(value => !(value && highlightsOpen)); setActivePanel("highlights"); }}
           onSelectSource={selectSource} />
 
         <div className="reader-stage">
@@ -311,14 +310,16 @@ function Reader() {
             <Button type="button" variant="ghost" size="icon" className="reader-panel-toggle"
               aria-label="Panel de subrayados" title="Subrayados"
               aria-pressed={highlightsOpen} aria-controls="reader-highlights"
-              onClick={() => setActivePanel("highlights")}>
+              onClick={() => { setFavoritesOnly(false); setActivePanel("highlights"); }}>
               <img src={highlighterIcon} alt="" width={24} height={24} />
+              <span>Subrayados</span>
             </Button>
             <Button type="button" variant="ghost" size="icon" className="reader-panel-toggle"
               aria-label="Resultados del chat" title="Conversación"
               aria-pressed={chatOpen} aria-controls="reader-chat-results"
               onClick={() => setActivePanel("chat")}>
               <img src={messagesIcon} alt="" width={24} height={24} />
+              <span>Conversación</span>
             </Button>
           </div>
 
@@ -338,7 +339,10 @@ function Reader() {
         <div id="reader-highlights" className="reader-highlights" role="region" aria-label="Listado de subrayados" hidden={!highlightsOpen} ref={highlightsPanel}>
           <div className="reader-source-highlights">
             <ListaSubrayados sourceId={source.id} activeId={activeHighlightId}
-              onNavigate={id => navigateHighlight(id, "list")} subrayados={highlightEntries}
+              onNavigate={id => navigateHighlight(id, "list")}
+              subrayados={favoritesOnly ? highlightEntries.filter(entry => entry.favoriteValue ?? entry.estado === "Favorito activo") : highlightEntries}
+              titulo={favoritesOnly ? "Favoritos" : undefined}
+              mensajeVacio={favoritesOnly ? "Todavía no hay subrayados favoritos en este documento." : undefined}
               carga={loading ? { etiqueta: "Cargando…", indicador: true } : undefined}
               error={error ? { mensaje: error, reintentar: () => { setError(""); loadAnnotations(source.id).catch(error => setError(String(error))); } } : undefined} />
           </div>
