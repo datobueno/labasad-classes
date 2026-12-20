@@ -8,3 +8,5 @@ data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+.zotero-build/
+validation-zotero-data/

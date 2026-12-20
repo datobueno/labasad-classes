@@ -180,13 +180,28 @@ describe("deterministic search executor", () => {
 describe("grounded synthesis and orchestration", () => {
   const evidence = [{ url: "https://example.com", title: "Source", description: "Public", excerpt: "Evidence" }];
   it.each([
-    [],
     [{number:2,explanation:"Wrong source"}],
     [{number:1,explanation:"One"},{number:1,explanation:"Duplicate"}],
-  ])("rejects missing, unknown or duplicate source explanations",async(...items)=>{
+  ])("rejects unknown or duplicate source explanations",async(...items)=>{
     const p=fakeProvider();
     p.json.mockResolvedValue({answer:"Supported [1]",citations:[1],sourceExplanations:items});
     await expect(generateResponse(p,context(),evidence,[],"intent",usage(),signal())).rejects.toMatchObject({code:"INVALID_SOURCE_EXPLANATIONS"});
+  });
+  it("preserves a cited answer when explanations are missing without inventing source content",async()=>{
+    const p=fakeProvider();
+    const sources=[...evidence,{...evidence[0],url:"https://example.com/second",title:"Second source"}];
+    p.json.mockResolvedValue({answer:"Supported [1]",citations:[1],sourceExplanations:[{number:1,explanation:"Provided explanation"}]});
+    const result=await generateResponse(p,context(),sources,[],"intent",usage(),signal());
+    expect(result.answer).toContain("Supported [1]");
+    expect(result.evidence[0]).toMatchObject({...sources[0],explanation:"Provided explanation"});
+    expect(result.evidence[1]).toMatchObject({...sources[1],explanation:expect.stringContaining("No se ha generado una explicación")});
+    expect(p.json).toHaveBeenCalledTimes(1);
+  });
+  it("handles an omitted explanations field with an explicit notice for each source",async()=>{
+    const p=fakeProvider();
+    p.json.mockResolvedValue({answer:"Supported [1]",citations:[1]});
+    const result=await generateResponse(p,context(),evidence,[],"intent",usage(),signal());
+    expect(result.evidence[0].explanation).toContain("No se ha generado una explicación");
   });
   it.each([
     { answer: "Invented [2]", citations: [2] },
@@ -223,6 +238,11 @@ describe("grounded synthesis and orchestration", () => {
     const p = fakeProvider();
     await investigate(p, { ...context(), allowWeb: false }, usage(), [], signal(), limits());
     expect(p.search).not.toHaveBeenCalled();
+    expect(p.scrape).not.toHaveBeenCalled();
+    expect(p.json).toHaveBeenCalledTimes(1);
+    expect(p.json.mock.calls[0][0]).toBe((await loadPrompt("response-synthesis")).text);
+    expect(p.json.mock.calls[0][4].properties.citations.maxItems).toBe(0);
+    expect(p.json.mock.calls[0][4].properties.sourceExplanations.maxItems).toBe(0);
   });
   it("propagates search failures instead of claiming successful research", async () => {
     const p = fakeProvider(); p.search.mockRejectedValue(new ApiError(429, "PROVIDER_QUOTA", "quota"));

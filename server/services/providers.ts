@@ -1,32 +1,70 @@
+import { readModelLines, type ContentSink } from "./model-stream.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import { ApiError } from "../middleware/errors.js";
 import type { Usage } from "../db/schema.js";
 import { researchLimits, type ResearchLimits } from "./research-limits.js";
 import { observeOperation } from "./observability.js";
+import { ModelQueue } from "./model-queue.js";
+import { currentResearch } from "./research-progress.js";
+import { makeOllamaModel, ollamaModel } from "./ollama.js";
+export type ModelConfig = { modelProvider?: "groq" | "ollama"; ollamaBaseUrl?: string };
 export type Hit={url:string;title:string;description:string;siteName?:string;author?:string|null};
 export type Evidence=Hit&{excerpt:string;explanation?:string;truncated?:boolean};
 export type Provider={
   mock:boolean;
-  json(system:string,data:unknown,usage:Usage,signal:AbortSignal):Promise<unknown>;
+  limits?:ResearchLimits;
+  modelIdentity?:string;
+  documentConcurrency?:1|2;
+  json(system:string,data:unknown,usage:Usage,signal:AbortSignal,format?:Record<string,unknown>,onContent?:ContentSink):Promise<unknown>;
   search(query:string,usage:Usage,signal:AbortSignal):Promise<Hit[]>;
   scrape(hit:Hit,usage:Usage,signal:AbortSignal):Promise<Evidence|null>;
 };
-async function post(url:string,key:string,body:unknown,signal:AbortSignal,limits:ResearchLimits,retry=false){
+async function post(url:string,key:string,body:unknown,signal:AbortSignal,limits:ResearchLimits,retry=false,queue?:ModelQueue,onContent?:ContentSink){
   if(!key)throw new ApiError(503,"PROVIDER_NOT_CONFIGURED","Missing provider API key");
   for(let attempt=0;;attempt++){
     signal.throwIfAborted();
-    const attemptSignal=AbortSignal.any([signal,AbortSignal.timeout(limits.providerTimeoutMs)]);
+    let attemptSignal=signal;
     let retryable=true;
     try{
-      const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify(body),signal:attemptSignal});
+      const send=async()=>{
+        // Waiting for a queue slot does not consume the HTTP attempt timeout.
+        attemptSignal=AbortSignal.any([signal,AbortSignal.timeout(limits.providerTimeoutMs)]);
+        const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},body:JSON.stringify(body),signal:attemptSignal});
+        queue?.observe(response);
+        if (response.ok && onContent) {
+          let content = "", finish: string | null = null, usage: unknown, ended = false;
+          await readModelLines(response, attemptSignal, async line => {
+            if (!line.startsWith("data:")) return;
+            const data = line.slice(5).trim();
+            if (data === "[DONE]") { ended = true; return; }
+            if (ended) throw new ApiError(502,"PROVIDER_RESPONSE","Unexpected model frame");
+            const frame = JSON.parse(data);
+            if (frame.error) throw new ApiError(502,"PROVIDER_RESPONSE","Invalid model stream");
+            if (frame.usage) usage = frame.usage;
+            const choice = frame.choices?.[0];
+            const chunk = choice?.delta?.content;
+            if (typeof chunk === "string") { content += chunk; await onContent(chunk); }
+            if (choice?.finish_reason) finish = choice.finish_reason;
+          });
+          if (!ended || !finish) throw new ApiError(502,"PROVIDER_RESPONSE","Incomplete model stream");
+          return new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason: finish }], usage }), { headers: response.headers });
+        }
+        return response;
+      };
+      const payload=body as {messages?:{content:string}[];max_completion_tokens?:number};
+      const reservation=Buffer.byteLength(payload.messages?.map(message=>message.content).join("")??"","utf8")+128+(payload.max_completion_tokens??0);
+      const response=queue?await queue.run(reservation,signal,send):await send();
       if(response.status===429||response.status===402){
         const groq=new URL(url).hostname==="api.groq.com";
         const header=response.headers.get("retry-after");
         const seconds=header===null?NaN:Number(header);
         await response.body?.cancel();
         if(groq&&response.status===429&&retry&&attempt<limits.retries&&Number.isFinite(seconds)&&seconds>=0&&seconds<=30){
-          await delay(Math.ceil(seconds*1000)+100,undefined,{signal});
+          const waitMs=Math.ceil(seconds*1000)+100;
+          const progress=currentResearch()?.call();
+          progress?.waiting("quota",Date.now()+waitMs);
+          try{await delay(waitMs,undefined,{signal});}finally{progress?.finish(false);}
           continue;
         }
         throw new ApiError(429,"PROVIDER_QUOTA",groq&&response.status===429?"Groq ha alcanzado un límite temporal de uso. Espera un minuto y vuelve a intentarlo.":"Provider quota exhausted");
@@ -79,20 +117,31 @@ function metadataText(metadata:unknown,keys:string[],max:number){
   }
   return undefined;
 }
-function makeRawProvider(config:{mode:"mock"|"live";groqKey?:string;firecrawlKey?:string;limits?:ResearchLimits}):Provider{
+function makeRawProvider(config:ModelConfig & {mode:"mock"|"live";groqKey?:string;firecrawlKey?:string;limits?:ResearchLimits}):Provider{
   if(config.mode==="mock")return {mock:true,async json(){throw Error("Mock model is handled by the agent");},async search(){return [];},async scrape(){return null;}};
+  const queue=new ModelQueue();
+  const localModel=config.modelProvider==="ollama"?makeOllamaModel(config.ollamaBaseUrl):undefined;
   return {
     mock:false,
-    async json(system,data,usage,signal){
+    async json(system,data,usage,signal,format,onContent){
       const limits=config.limits??researchLimits(),content=JSON.stringify(data);
+      if(localModel)return localModel(system,content,usage,signal,limits,format,onContent);
       // UTF-8 bytes conservatively bound BPE tokens without adding a tokenizer dependency.
       if(Buffer.byteLength(system+content,"utf8")+128>limits.maxInputTokens)throw new ApiError(422,"CONTEXT_LIMIT","El contexto supera el límite configurado; reduce la selección o el contexto antes de reintentar.");
-      const response=await post("https://api.groq.com/openai/v1/chat/completions",config.groqKey??"",{model:"openai/gpt-oss-20b",messages:[{role:"system",content:system},{role:"user",content}],response_format:{type:"json_object"},max_completion_tokens:limits.maxOutputTokens,reasoning_effort:"low",temperature:0.2},signal,limits,true);
+      // Groq does not support streaming with JSON Schema structured outputs.
+      // Keep the schema authoritative and deliver each completed block to the sink.
+      const streamContent=format?undefined:onContent;
+      const responseFormat=format?{type:"json_schema",json_schema:{name:"provider_output",strict:true,schema:format}}:{type:"json_object"};
+      const response=await post("https://api.groq.com/openai/v1/chat/completions",config.groqKey??"",{model:"openai/gpt-oss-20b",...(streamContent?{stream:true,stream_options:{include_usage:true}}:{}),messages:[{role:"system",content:system},{role:"user",content}],response_format:responseFormat,max_completion_tokens:limits.maxOutputTokens,reasoning_effort:"low",temperature:0.2},signal,limits,!streamContent,queue,streamContent);
       const tokens=z.object({prompt_tokens:z.number().int().nonnegative().default(0),completion_tokens:z.number().int().nonnegative().default(0)}).safeParse(response?.usage??{});
       if(!tokens.success)throw new ApiError(502,"PROVIDER_RESPONSE","Invalid provider usage response");
       usage.inputTokens+=tokens.data.prompt_tokens;usage.outputTokens+=tokens.data.completion_tokens;
       if(response?.choices?.[0]?.finish_reason==="length")throw new ApiError(502,"MODEL_OUTPUT_LIMIT","Model output exceeded its token limit");
-      try{return JSON.parse(response.choices[0].message.content);}catch{throw new ApiError(502,"INVALID_MODEL_OUTPUT","Model did not return valid JSON");}
+      let result:unknown;
+      try{result=JSON.parse(response.choices[0].message.content);}catch{throw new ApiError(502,"INVALID_MODEL_OUTPUT","Model did not return valid JSON");}
+      signal.throwIfAborted();
+      if(format&&onContent)await onContent(response.choices[0].message.content);
+      return result;
     },
     async search(query,usage,signal){
       const limits=config.limits??researchLimits();
@@ -123,18 +172,26 @@ function makeRawProvider(config:{mode:"mock"|"live";groqKey?:string;firecrawlKey
 }
 
 export function makeProvider(config: Parameters<typeof makeRawProvider>[0]): Provider {
+  config = { ...config, limits: config.limits ?? researchLimits(process.env, config.modelProvider) };
   const provider = makeRawProvider(config);
   if (provider.mock) return provider;
   return {
     mock: false,
-    json(system, data, usage, signal) {
+    limits: config.limits,
+    modelIdentity: `${config.modelProvider ?? "groq"}:${config.modelProvider === "ollama" ? ollamaModel : "openai/gpt-oss-20b"}`,
+    documentConcurrency: config.modelProvider === "ollama" ? 1 : 2,
+    json(system, data, usage, signal, format, onContent) {
+      const consumption:Usage={inputTokens:0,outputTokens:0,searchCalls:0,scrapeCalls:0};
       return observeOperation("gpt-oss", "generation", {
-        model: "openai/gpt-oss-20b", metadata: { provider: "groq" },
+        model: config.modelProvider === "ollama" ? ollamaModel : "openai/gpt-oss-20b", metadata: { provider: config.modelProvider ?? "groq" },
         modelParameters: { temperature: 0.2, reasoning_effort: "low", max_completion_tokens: (config.limits ?? researchLimits()).maxOutputTokens },
       }, async observation => {
-        const input = usage.inputTokens, output = usage.outputTokens;
-        try { return await provider.json(system, data, usage, signal); }
-        finally { observation.update({ usageDetails: { input: usage.inputTokens - input, output: usage.outputTokens - output } }); }
+        try { return await provider.json(system, data, consumption, signal, format, onContent); }
+        finally {
+          usage.inputTokens+=consumption.inputTokens;
+          usage.outputTokens+=consumption.outputTokens;
+          observation.update({ usageDetails: { input: consumption.inputTokens, output: consumption.outputTokens } });
+        }
       });
     },
     search(query, usage, signal) {

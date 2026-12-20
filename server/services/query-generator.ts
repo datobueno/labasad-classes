@@ -13,7 +13,13 @@ function privateQuery(query: string) {
 export async function generateQueries(provider: Provider, context: ResearchContext, usage: Usage, signal: AbortSignal, limits: ResearchLimits) {
   signal.throwIfAborted();
   const prompt = await loadPrompt("query-generation");
-  const result = plan.parse(await provider.json(prompt.text, { ...context, limits: { maxQueries: limits.maxQueries } }, usage, signal));
+  const result = plan.parse(await provider.json(prompt.text, { ...context, limits: { maxQueries: limits.maxQueries } }, usage, signal, {
+    type: "object", additionalProperties: false, required: ["intent", "queries"],
+    properties: {
+      intent: { type: "string", minLength: 1, maxLength: 1000 },
+      queries: { type: "array", maxItems: limits.maxQueries, items: { type: "string", minLength: 1, maxLength: 200 } },
+    },
+  }));
   const seen = new Set<string>();
   const queries = result.queries.filter(query => {
     const key = query.normalize("NFKC").replace(/\s+/g, " ").toLocaleLowerCase();

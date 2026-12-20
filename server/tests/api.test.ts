@@ -82,7 +82,8 @@ describe("local persistent API", () => {
         const d = await upload("active document");
         const r = (await header(client().post("/api/research")).send({ question: "What?", documentId: d.id }).expect(200)).body;
         expect(r.mode).toBe("mock");
-        expect(r.answer).toContain("Selecciona un fragmento");
+        expect(r.answer).toContain("Modo de prueba");
+        expect(r.answer).toContain("requiere el modo live");
         expect(r.websources).toEqual([]);
         expect(r.usage.searchCalls).toBe(0);
         const m = (await client().get("/api/conversations/" + r.conversationId + "/messages").expect(200)).body;

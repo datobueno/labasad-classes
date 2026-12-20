@@ -1,45 +1,83 @@
-# LABASAD classes
+# GoodPointV2
+
+Los paquetes conservan el nombre técnico `labasad-classes`. Esta documentación
+describe la infraestructura del checkout actual; las propuestas y verificaciones
+históricas no sustituyen una comprobación del entorno en ejecución.
+
+## Stack e infraestructura actual
+
+| Área | Implementación |
+| --- | --- |
+| Frontend | React/React DOM 18.3.1, TS/TSX y Vite 5.4.21. |
+| UI y estilos | CSS propio; componentes derivados de Figma Make/shadcn en `src/make/`, Radix Checkbox/Slot, Lucide, CVA, clsx y tailwind-merge. No hay pipeline Tailwind configurado. |
+| Lectura | Zotero Reader web fijado a una revisión, integrado mediante iframe del mismo origen para PDF; HTML para TXT/MD/demo y recuperación en texto. |
+| API | Node.js >=22.13, Express 5.1.0, TypeScript 5.9.3 y tsx; Zod, Multer, Helmet, CORS y límites de peticiones. |
+| Persistencia | PostgreSQL con Drizzle ORM 0.44.7 y postgres.js 3.4.8. Conexión Supabase documentada; `DATABASE_URL` obligatorio, sin fallback a SQLite. |
+| Archivos y extracción | Originales en `DATA_DIR/uploads` (`data/uploads` por defecto); pdfjs-dist 4.10.38 para extraer PDF y decodificación UTF-8 para TXT/MD. Sin OCR, DOCX ni XLSX. |
+| Investigación | GroqCloud (`openai/gpt-oss-20b`), Firecrawl, prompts Markdown, orquestación propia y cola de llamadas. Modo mock por defecto; sin embeddings ni base vectorial. |
+| Observabilidad | Langfuse/OpenTelemetry opcionales en el backend. |
+| Verificación | Vitest 3.2.4, Supertest 7.1.4, PostgreSQL local aislado y scripts Playwright. SQLite/better-sqlite3 solo para importación y compatibilidad histórica. |
+| Dependencias | npm con `package-lock.json` en raíz y `server/`. No hay backend FastAPI/Python, flujo Yarn ni Storybook configurados. |
+
+`npm run build` transpila el frontend, pero no ejecuta un chequeo TypeScript de
+sus tipos. `npm --prefix server run check` comprueba únicamente el servidor.
+No existen scripts raíz de lint, test o Storybook.
 
 Prototipo en React, TypeScript y Vite de la vista **Fuente / Lector PDF y subrayados**. [Referencia de Figma](https://www.figma.com/design/xgdoawdQu07mexynnbYhVa/6_formalizacion_flujos_y_skills?node-id=166-12493).
 
-El lector muestra un documento de ejemplo con texto seleccionable. Desde la barra superior puedes abrir el PDF, ocultar los paneles y añadir el pasaje seleccionado al listado. El listado y las tarjetas reutilizan los componentes originales de Figma Make desde `src/make/`. Los subrayados añadidos, los favoritos y los vínculos a preguntas duran hasta que se recarga la página.
+El lector muestra un documento de ejemplo con texto seleccionable. Desde la barra superior puedes acceder al original, ocultar los paneles y añadir el pasaje seleccionado al listado. El listado y las tarjetas reutilizan componentes de Figma Make desde `src/make/`. Las anotaciones de documentos remotos se guardan en la API; los estados locales del ejemplo y los borradores permanecen durante la sesión.
 
-El lector usa una única interfaz: título completo, secciones, colores de los subrayados y campo Ask flotante. Los documentos importados y los de ejemplo comparten el mismo renderizado. Ask envía con Enter y permite saltos de línea con Shift+Enter. Para investigar sobre una lectura de ejemplo o local, prepara su texto completo en la API y reutiliza ese documento en consultas posteriores; conserva la maquetación visible y los originales existentes. Las fuentes recuperadas usan la misma vista de resultados. El modo live mantiene los permisos explícitos de contexto y búsqueda web.
+El lector comparte el shell de biblioteca, paneles y Ask, con dos renderizados: PDF original mediante Zotero y texto mediante HTML. Ask envía con Enter y permite saltos de línea con Shift+Enter. Para investigar sobre una lectura de ejemplo o local, prepara su texto completo en la API y reutiliza ese documento en consultas posteriores. Las fuentes recuperadas usan la misma vista de resultados. El modo live mantiene los permisos explícitos de contexto y búsqueda web.
 
-La instancia de trabajo confirmada es `http://localhost:5181/`. Se arranca con `npm run dev -- --host localhost --port 5181 --strictPort` y el backend con `FRONTEND_ORIGIN=http://localhost:5181 npm --prefix server run dev`. Se ha retirado el selector `VITE_USE_BACKEND`: no cambia la interfaz ni la biblioteca al arrancar.
+La instancia de trabajo es `http://localhost:5181/` y la API usa `http://127.0.0.1:8787/api`. `npm run dev` arranca ambos servicios, fija sus puertos y el origen CORS, y espera a que la API responda antes de abrir el frontend. Si un puerto está ocupado, falla sin elegir otro. Ctrl+C detiene ambos servicios. Se ha retirado el selector `VITE_USE_BACKEND`: no cambia la interfaz ni la biblioteca al arrancar.
 
 ## Desarrollo
 
 ```sh
 npm ci
+npm --prefix server ci
+npm run build:zotero
+# Con DATABASE_URL configurado y las migraciones PostgreSQL aplicadas:
 npm run dev
 npm run build
 ```
+
+`build:zotero` requiere red en la preparación inicial e instala dependencias de
+upstream en `.zotero-build/`. El build necesita sus artefactos; ver
+[lector Zotero](docs/zotero-reader.md). Para preparar PostgreSQL, seguir
+[migración y conexión](docs/supabase-migration.md). Las claves de proveedores
+solo son necesarias en modo live. `npm run preview` sirve el frontend construido,
+sin arrancar la API.
 
 ## GitHub Pages
 
 El build genera un sitio estático en `dist/`. El workflow **Deploy to GitHub Pages** se ejecuta manualmente cuando el repositorio tiene GitHub Actions configurado como fuente de Pages.
 
+Los workflows actuales de Pages y comprobaciones ejecutan `npm run build` sin
+preparar antes el motor Zotero. Un checkout limpio requiere añadir esa preparación
+o aportar los artefactos mediante un proceso explícito. Pages solo sirve el frontend;
+no despliega Express ni PostgreSQL y el backend actual está limitado a loopback.
+
 ## Buscar citas dentro del documento
 
 Ask reconoce preguntas de localización como «¿En qué partes habla de memoria en este documento?», «Dónde se menciona ELIZA» o «Busca extractos sobre agencia». No requiere seleccionar texto ni activar búsquedas web. En modo live requiere el consentimiento para enviar contexto a GroqCloud; esta ruta no llama a Firecrawl, incluso con el permiso web activado.
 
-Los prompts versionados `server/prompts/document-query.md` y `server/prompts/document-extraction.md` generan hasta ocho términos/sinónimos y seleccionan hasta ocho citas. El backend busca esos términos en todo el texto extraído, sin distinguir acentos ni mayúsculas, respetando palabras completas y saltos de línea. Divide todo el texto en pasajes de hasta 1600 caracteres, conserva sus offsets y lo revisa en lotes de hasta 3200 caracteres por llamada. Si no cabe en una llamada, las siguientes reciben los bloques restantes con la misma pregunta; el usuario obtiene una sola respuesta y un único registro de investigación con el consumo acumulado. El modelo selecciona hasta ocho IDs por bloque; las citas y sus offsets se copian directamente del original y se deduplican al reunir los resultados. Un ID inexistente o una cita generada por el modelo falla con `INVALID_DOCUMENT_QUOTE` y no se guarda como respuesta. Las coincidencias literales de todo el documento se conservan además de las selecciones temáticas. Revisar todo el texto no garantiza que el modelo seleccione todas las citas pertinentes. Los lotes se procesan secuencialmente y respetan la cancelación, el timeout y los reintentos de cuota existentes; dividir peticiones no elimina el límite de tokens por minuto del proveedor. Las ubicaciones (página, párrafo y caracteres) se calculan a partir del documento, sin confiar en el modelo.
+Los prompts versionados `server/prompts/document-query.md` y `server/prompts/document-extraction.md` generan hasta ocho términos/sinónimos y seleccionan hasta ocho citas por bloque. El backend busca coincidencias en el texto extraído y revisa pasajes del documento en lotes, conservando sus offsets. Las citas se copian del original y se deduplican; IDs o citas no válidos se rechazan con `INVALID_DOCUMENT_QUOTE`. Las coincidencias literales se conservan además de las selecciones temáticas. La revisión usa hasta dos trabajadores y una cola compartida que regula capacidad y cuota, respetando cancelación y timeout. Dividir peticiones no elimina los límites del proveedor. Las ubicaciones se calculan a partir del documento, sin confiar en el modelo. Revisar el texto no garantiza recuperar todas las citas pertinentes.
 
-Las citas se muestran en la respuesta y se conservan en el historial; `queries` y `websources` quedan vacíos, reservados al flujo web existente. No cambian endpoints ni esquemas. La respuesta indica cuántos pasajes candidatos se encontraron y cuántos revisó GPT OSS. Es recuperación por términos y sinónimos generados, sin embeddings: puede omitir alusiones conceptuales y no garantiza todas las menciones. Las páginas y la literalidad corresponden al texto extraído; errores de OCR o extracción pueden diferir del original visual. La detección automática cubre solicitudes explícitas de localización en español e inglés; otras formulaciones siguen el flujo de investigación habitual. El modo mock explica que esta función requiere live y no simula citas de GPT OSS.
+Las citas se muestran en la respuesta y se conservan en el historial; `queries` y `websources` quedan vacíos, reservados al flujo web existente. No cambian endpoints ni esquemas. La respuesta indica cuántos pasajes candidatos se encontraron y cuántos revisó GPT OSS. Combina coincidencias de términos y sinónimos con revisión temática por bloques, sin embeddings; no garantiza todas las menciones pertinentes. Las páginas y la literalidad corresponden al texto extraído; errores de OCR o extracción pueden diferir del original visual. La detección automática cubre solicitudes explícitas de localización en español e inglés; otras formulaciones siguen el flujo de investigación habitual. El modo mock explica que esta función requiere live y no simula citas de GPT OSS.
 
 ## Conexión de Ask con el backend
 
-El frontend usa los contratos de `feature/persistent-backend` sin cambiar la API.
-Para conectarlo a un backend local ya arrancado:
+El frontend llama a la API Express mediante `src/api.ts`. Los contratos están implementados en `server/routes/`.
+Para arrancar el frontend y el backend local juntos:
 
 ```sh
-VITE_API_BASE_URL=http://127.0.0.1:8787 npm run dev -- --host localhost --port 5181 --strictPort
+npm run dev
 ```
 
-El backend debe permitir `FRONTEND_ORIGIN=http://localhost:5181`. Las variables se pasan al proceso; no hace falta crear archivos de entorno.
+`npm run dev` fija `FRONTEND_ORIGIN=http://localhost:5181`, `PORT=8787` y la dirección de la API para el frontend. No hacen falta ajustes manuales de puertos ni de CORS.
 
-La biblioteca, las importaciones TXT/MD, los subrayados, colores, notas y vínculos de la interfaz confirmada mantienen su comportamiento durante la sesión. Ask guarda en la API el documento preparado y las conversaciones. Los borradores del campo flotante se conservan por documento durante la sesión. La investigación respeta el modo mock/live y los permisos de envío externo. Los datos anteriores de SQLite y los archivos originales se conservan; no se han migrado ni borrado.
+La biblioteca y las anotaciones de documentos remotos se guardan en PostgreSQL. Ask guarda el documento preparado y las conversaciones en la API. Los borradores del campo flotante se conservan por documento durante la sesión. La investigación respeta el modo mock/live y los permisos de envío externo. SQLite se conserva como origen histórico de importación; el procedimiento y la verificación de la migración están documentados en `docs/supabase-migration.md`.
 
 Con el backend local en modo `mock`, la comprobación de integración se ejecuta
 con `node scripts/verify-backend.mjs`. Crea una carpeta de prueba única y limpia
@@ -52,15 +90,12 @@ Requiere Node.js 22.13+ y npm. No desplegar públicamente: es un MVP de usuario 
 
 ```sh
 npm ci
-npm --prefix server install
-cp server/.env.example server/.env
-cp .env.example .env
-FRONTEND_ORIGIN=http://localhost:5181 npm --prefix server run dev
-# En otra terminal:
-npm run dev -- --host localhost --port 5181 --strictPort
+npm --prefix server ci
+# Con DATABASE_URL configurado, migraciones aplicadas y motor Zotero preparado:
+npm run dev
 ```
 
-El backend se limita a 127.0.0.1:8787. El frontend debe abrirse en http://localhost:5181. Ajustar FRONTEND_ORIGIN si se cambia el origen local. Las migraciones SQL se aplican al arrancar. La base SQLite y archivos se guardan en data/ (fuera de Git); realizar copias con el servidor detenido. El lector usa la misma biblioteca de ejemplo y la misma interfaz en desarrollo y en el build. Ask necesita un backend accesible desde el navegador.
+El backend se limita a 127.0.0.1:8787. El frontend debe abrirse en http://localhost:5181. El arranque conjunto mantiene estos dos puertos fijos. PostgreSQL requiere DATABASE_URL y migraciones explícitas; ver docs/supabase-migration.md. Los archivos originales se guardan en data/ (fuera de Git); realizar copias con el servidor detenido. El lector usa la misma biblioteca de ejemplo y la misma interfaz en desarrollo y en el build. Ask necesita un backend accesible desde el navegador.
 
 ### Investigación
 
@@ -93,7 +128,7 @@ Los límites se configuran mediante variables del proceso; no hace falta cambiar
 | `RESEARCH_TIMEOUT_MS` | 150000 | 300000 |
 | `RESEARCH_RETRIES` | 1 | 2 (admite 0) |
 
-Solo las llamadas de modelo con errores transitorios se reintentan; no se reintentan errores de cuota, credenciales ni JSON inválido. Firecrawl no se reintenta automáticamente para respetar el máximo de búsquedas/extracciones facturables. Por petición se guardan las consultas, tokens reportados por el proveedor, llamadas de búsqueda/extracción y el resultado o código de error. Los tokens consumidos por una llamada sin respuesta no son conocidos. Se mantienen los estados existentes `pending`, `completed`, `failed`; la cancelación queda como `failed` con `RESEARCH_CANCELLED` y el timeout con `RESEARCH_TIMEOUT`. Cancelar aborta las llamadas HTTP pendientes; no revierte créditos ya consumidos. No se modifican los contratos de endpoints ni el esquema SQLite.
+Las llamadas de modelo admiten reintentos limitados ante errores transitorios. Groq también puede reintentar un HTTP 429 con `retry-after` numérico de hasta 30 segundos, y ciertos HTTP 413 reduciendo el presupuesto de salida si el proveedor informa un límite interpretable. Credenciales y JSON inválido no se reintentan; Firecrawl no se reintenta automáticamente. Se guardan consultas, consumo conocido, llamadas y resultado/error. Los estados persistidos siguen siendo `pending`, `completed` y `failed`; cancelación y timeout usan `RESEARCH_CANCELLED` y `RESEARCH_TIMEOUT`. Cancelar aborta llamadas pendientes sin revertir créditos consumidos. El seguimiento persistido y sus endpoints de lectura se describen en [progreso de investigaciones](docs/research-progress.md); la interfaz todavía no los muestra.
 
 ### API
 
@@ -110,9 +145,9 @@ Todas las mutaciones requieren X-Local-Client: labasad. El header es protección
 - GET, POST /api/documents/:id/conversations; GET /api/conversations/:id/messages.
 - POST /api/research: question,documentId,conversationId opcional,selectedText,highlightIds,allowExternal,allowWeb. Devuelve status,mode,conversationId,answer,queries,websources,usage.
 
-Cada fuente de `/api/research` y del historial conserva `title`, `url` y `excerpt`, y añade `siteName`, `explanation` y `author`. `siteName` usa el nombre publicado por la página o, si no consta, su dominio; enlaza a `url` en la tarjeta. `explanation` contiene una explicación breve de su relación con la pregunta, generada en la síntesis existente y basada en el extracto recuperado. `author` procede de los metadatos de la página y es `null` si no consta un nombre; no lo inventa el modelo. La migración `0003_source_card_details.sql` añade columnas sin borrar fuentes anteriores. En registros anteriores los campos nuevos quedan en `null`; la interfaz utiliza el dominio y el extracto existentes y omite el autor. Los datos se guardan y recuperan al recargar la conversación.
+Cada fuente de `/api/research` y del historial conserva `title`, `url`, `excerpt`, `siteName`, `explanation` y `author`. `siteName` utiliza el nombre publicado o el dominio; `explanation` se genera a partir de la evidencia recuperada; `author` procede de metadatos y es `null` si no consta. La tabla PostgreSQL `websource` incluye estos campos desde `0001_initial.sql`; `0003_source_card_details.sql` pertenece a las migraciones SQLite históricas. Los datos se guardan y recuperan al recargar la conversación.
 
-Al borrar un documento se eliminan sus anotaciones, preguntas, conversaciones y fuentes por cascada. El archivo se mueve temporalmente antes del borrado. Al arrancar se restauran archivos .deleting asociados a filas existentes y se trasladan los archivos huérfanos reconocidos a data/recovery, sin eliminarlos. Los originales ausentes se notifican en el log; recuperar desde copia de seguridad. Los PDFs escaneados sin texto conservan el original; no hay OCR. El lector usa texto extraído por página y enlace al PDF original, no reconstruye el layout gráfico.
+Al borrar un documento se eliminan sus anotaciones, preguntas, conversaciones y fuentes por cascada; el original se mueve temporalmente antes del borrado. El arranque PostgreSQL comprueba originales ausentes y los notifica en el log; no ejecuta la recuperación de `.deleting` ni el traslado de huérfanos que conserva el módulo SQLite histórico. Los PDFs escaneados sin texto conservan el original, pero no hay OCR. El PDF original se renderiza con Zotero; la vista HTML usa texto extraído por página.
 
 ### Verificación
 
@@ -122,7 +157,7 @@ npm --prefix server test
 npm run build
 ```
 
-Las pruebas usan SQLite temporal y proveedores simulados, además de mocks de HTTP para los clientes reales de Groq/Firecrawl. Cubren prompts, contexto y cobertura, consultas estructuradas, permisos, límites, deduplicación, síntesis, citas, errores, timeout, desconexión del cliente, liberación del bloqueo de conversación y persistencia tras reiniciar. No necesitan claves ni paquetes nuevos.
+Las pruebas de integración usan PostgreSQL local dedicado mediante `TEST_DATABASE_URL` y esquemas aislados. SQLite temporal se utiliza para importación y compatibilidad histórica. Se simulan proveedores y HTTP de Groq/Firecrawl para cubrir contratos, citas, permisos, límites, cancelación, timeout, persistencia, anotaciones PDF y progreso. No necesitan claves de proveedores. Ver [configuración de pruebas PostgreSQL](docs/supabase-migration.md).
 
 Para mantener los temporales dentro del repositorio y evitar rutas ocultas que Express no sirve en la prueba de Range:
 
@@ -138,7 +173,7 @@ La prueba de navegador ejecuta automáticamente el componente real `AskAnything`
 # Terminal 1, desde la raíz:
 node --import ./server/node_modules/tsx/dist/loader.mjs server/tests/research-browser-server.ts
 # Terminal 2:
-VITE_API_BASE_URL=http://127.0.0.1:8797 npm run dev -- --host localhost --port 5187 --strictPort
+VITE_API_BASE_URL=http://127.0.0.1:8797 npm run dev:frontend -- --port 5187
 # Abrir http://localhost:5187/server/tests/browser/research.html
 ```
 
@@ -152,9 +187,63 @@ node --import ./server/node_modules/tsx/dist/loader.mjs server/tests/research-li
 
 No lee archivos de credenciales. Si faltan las claves, informa `SKIP`; si existen, usa un documento de prueba público, una sola consulta, dos resultados como máximo, una extracción y ningún reintento. Los prompts y las citas se validan por el flujo real.
 
-Verificación realizada: 41 pruebas automatizadas correctas, chequeo TypeScript y build correctos; los seis escenarios del navegador terminaron en `ALL BROWSER TESTS PASSED`. Tras configurar las claves se completó también la prueba real GPT-OSS → Firecrawl → GPT-OSS con citas válidas: una consulta, dos fuentes, una extracción, 2002 tokens de entrada y 221 de salida. Se ejecutó desde la raíz con `node --env-file=server/.env --import ./server/node_modules/tsx/dist/loader.mjs server/tests/research-live.ts`, sin mostrar las claves. No se ha realizado cotejo visual pixel-perfect; se conserva el diseño y los componentes existentes.
+Registro histórico de la implementación inicial de investigación: se documentaron 41 pruebas, chequeo TypeScript del servidor, build y seis escenarios de navegador correctos, además de una prueba live con citas válidas. Este registro no certifica el estado actual. La integración posterior del lector y del seguimiento añade otras pruebas y requisitos; consultar sus documentos específicos y ejecutar los comandos anteriores en un entorno de prueba preparado.
 
-Archivos de esta implementación:
+### GPT-OSS local para desarrollo
+
+El motor se selecciona con `RESEARCH_MODEL_PROVIDER=ollama` o `groq` (predeterminado).
+Groq recibe el esquema JSON de cada tarea como salida estructurada estricta.
+Como ese modo no admite streaming, los extractos se publican al completarse cada
+bloque del documento, manteniendo el progreso entre bloques.
+`RESEARCH_MODE=mock` sigue sin ejecutar modelos. En modo `live`, Ollama ejecuta
+`gpt-oss:20b` en `http://127.0.0.1:11434`; `OLLAMA_BASE_URL` permite otro origen HTTP
+loopback. No se envían claves a Ollama ni se cambia automáticamente a Groq si falla.
+Los prompts, contenido, presupuestos, validación y contratos HTTP se mantienen.
+Ollama recibe esquemas JSON para planificación, síntesis y selección de pasajes;
+la validación de referencias sigue activa. Las preguntas documentales sin web
+devuelven extractos literales en tarjetas, también sin pedir explícitamente citas.
+El modelo solo selecciona identificadores: texto, páginas y posiciones proceden
+del documento guardado. Con selección se revisan sus intervalos de contexto; sin
+selección se revisa el documento completo por bloques. Las peticiones explícitas
+de búsqueda de pasajes mantienen la revisión de todo el documento. La búsqueda
+web autorizada mantiene su flujo de investigación y fuentes externas.
+Los límites de espera predeterminados son
+5 minutos por llamada y 11 minutos para toda la petición con Ollama, frente a
+25 segundos y 150 segundos con Groq. Las variables `RESEARCH_PROVIDER_TIMEOUT_MS`
+y `RESEARCH_TIMEOUT_MS` permiten ajustarlos explícitamente (máximos locales:
+10 y 15 minutos). La carga inicial del modelo cuenta dentro de estos plazos.
+El adaptador usa una ventana local de 8192 tokens y serializa la inferencia;
+desactiva tanto el recorte de entrada como el desplazamiento del contexto.
+Ollama comprueba los tokens reales: si la petición no cabe, se muestra un error
+para reducir el contexto, sin omitir texto. Las respuestas que alcanzan el límite
+de salida se rechazan. La memoria y el tiempo disponibles también limitan el uso
+en un M1 de 16 GB.
+
+```sh
+# Una vez instalado Ollama, mantener el servidor en otra terminal:
+ollama serve
+ollama pull gpt-oss:20b
+
+# Evaluación explícita: documento sintético, web simulada y modelo local real.
+# No carga archivos de credenciales, no usa bases de datos ni llama a Groq/Firecrawl.
+node --import ./server/node_modules/tsx/dist/loader.mjs server/tests/research-local.ts
+
+# Usar el modelo local desde la aplicación:
+RESEARCH_MODE=live RESEARCH_MODEL_PROVIDER=ollama npm run dev
+
+# Usar Groq explícitamente con las credenciales ya configuradas:
+RESEARCH_MODE=live RESEARCH_MODEL_PROVIDER=groq npm run dev
+```
+
+La aplicación conserva el consentimiento actual y Firecrawl para búsquedas reales:
+elegir Ollama solo cambia la inferencia. Desactivar la búsqueda web evita Firecrawl.
+Las fuentes simuladas existen exclusivamente en el script de evaluación y nunca
+se guardan en la biblioteca de la aplicación. Los tests automáticos siguen usando
+proveedores simulados; `research-local.ts` es una evaluación manual adicional.
+Mantener la prueba controlada con Groq antes de publicar: los resultados y la
+latencia pueden variar entre motores aunque compartan el modelo.
+
+Archivos de la implementación inicial de investigación (registro histórico):
 
 - Backend existente: `server/agents/research.ts`, `server/routes/research.ts`, `server/services/providers.ts`.
 - Servicios nuevos: `server/services/research-context.ts`, `prompts.ts`, `query-generator.ts`, `search-executor.ts`, `response-generator.ts`, `research-limits.ts`.
@@ -172,9 +261,9 @@ Archivos de esta implementación:
 
 La privacidad de las consultas generadas no se puede garantizar mediante filtros heurísticos. No usar con información confidencial ni exponer el puerto fuera de loopback. Las llamadas reales requieren claves y consentimiento explícito.
 
-## Comprobación del lector unificado
+## Comprobación del lector HTML y del lector PDF
 
-`node scripts/verify-reader.mjs` comprueba el documento confirmado, los anclajes de los subrayados, los offsets de párrafos importados y la preparación/reutilización del contexto para Ask. La prueba de navegador anterior también envía con Enter desde una lectura local y verifica respuesta y fuentes mediante proveedores simulados.
+`node scripts/verify-reader.mjs` comprueba el documento confirmado, los anclajes de los subrayados, los offsets de párrafos importados y la preparación/reutilización del contexto para Ask. La prueba de navegador anterior también envía con Enter desde una lectura local y verifica respuesta y fuentes mediante proveedores simulados. Estos checks no sustituyen `npm run verify:zotero` ni la prueba específica del iframe `npm run verify:zotero:browser`; preparación y fixtures en [lector Zotero](docs/zotero-reader.md).
 
 ## Estado inicial del walkthrough
 

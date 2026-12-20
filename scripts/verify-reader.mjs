@@ -13,6 +13,11 @@ try {
   const { getReaderSections, ensureResearchDocument, restoreResearchDocument } = await vite.ssrLoadModule("/src/reader-source.ts");
   const { exampleSource, walkthrough } = await vite.ssrLoadModule("/src/library-demo.ts");
   const { documentSearchResults, uniqueDocumentPassages } = await vite.ssrLoadModule("/src/document-search-results.ts");
+  const partialResult = documentSearchResults("Búsqueda en el contexto seleccionado.\n\n1. Página 1, párrafo 1 · caracteres 6–17\n«Texto exacto»");
+  assert.equal(partialResult.passages[0].excerpt, "Texto exacto");
+  assert.deepEqual([partialResult.passages[0].startOffset, partialResult.passages[0].endOffset], [5, 17]);
+  assert.match(partialResult.summary, /extracto literal.*contexto seleccionado/);
+  assert.match(partialResult.summary, /No se ha revisado todo el documento/);
   const savedAnswers = [
     "Búsqueda en todo el texto extraído.\n\n1. Párrafo 2 · caracteres 101–120\n«Un pasaje repetido.»",
     "Búsqueda en todo el texto extraído.\n\n1. Párrafo 1 · caracteres 1–20\n«Un pasaje repetido.»\n\n2. Párrafo 2 · caracteres 101–120\n«Un pasaje repetido.»",
@@ -20,11 +25,11 @@ try {
   ];
   const savedPassages = savedAnswers.flatMap(answer => documentSearchResults(answer).passages);
   const originalPassages = [...savedPassages];
-  assert.deepEqual(uniqueDocumentPassages(savedPassages).map(p => [p.startOffset, p.endOffset]), [[0, 20], [100, 120]],
-    "Restored answers must show a triplicated range once, omit contained repeats, sort by position, and preserve identical text at different positions");
+  assert.deepEqual(uniqueDocumentPassages(savedPassages).map(p => [p.startOffset, p.endOffset]), [[100, 120], [0, 20], [104, 115]],
+    "Restored answers must deduplicate exact ranges in arrival order, preserving contained and overlapping cards");
   assert.deepEqual(savedPassages, originalPassages, "Deduplication must preserve saved history");
   assert.deepEqual(uniqueDocumentPassages([{ startOffset: 10, endOffset: 30 }, { startOffset: 0, endOffset: 20 }]),
-    [{ startOffset: 0, endOffset: 20 }, { startOffset: 10, endOffset: 30 }], "Partially overlapping quotes must preserve distinct context");
+    [{ startOffset: 10, endOffset: 30 }, { startOffset: 0, endOffset: 20 }], "Partially overlapping quotes must preserve distinct context");
   const text = exampleSource.document.sections.flatMap(section => section.paragraphs).join("\n\n");
   const researchText = exampleSource.document.sections.flatMap(section => [section.title, ...section.paragraphs]).filter(Boolean).join("\n\n");
   const sections = getReaderSections(exampleSource);

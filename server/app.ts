@@ -5,10 +5,13 @@ import rateLimit from "express-rate-limit";
 import { openDatabase } from "./db/index.js";
 import { libraryRoutes } from "./routes/library.js";
 import { annotationRoutes } from "./routes/annotations.js";
+import { readerAnnotationRoutes } from "./routes/reader-annotations.js";
 import { researchRoutes } from "./routes/research.js";
 import { errorHandler, ApiError } from "./middleware/errors.js";
-import { makeProvider, type Provider } from "./services/providers.js";
-export async function createApp(config: {
+import { makeProvider, type Provider, type ModelConfig } from "./services/providers.js";
+import { reconcileResearch } from "./services/research-progress-store.js";
+import { heartbeatIntervalMs } from "./services/research-progress.js";
+export async function createApp(config: ModelConfig & {
     dataDir: string;
     databaseUrl?: string;
     origin: string;
@@ -18,6 +21,18 @@ export async function createApp(config: {
     provider?: Provider;
 }) {
     const { db, close } = (await openDatabase(config.dataDir, config.databaseUrl));
+    try { await reconcileResearch(db); }
+    catch (error) { await close(); throw error; }
+    let maintenance: Promise<void> = Promise.resolve();
+    let sweeping = false;
+    const sweep = setInterval(() => {
+        if (sweeping) return;
+        sweeping = true;
+        maintenance = reconcileResearch(db).catch(() => {
+            console.warn("Research lease reconciliation failed");
+        }).finally(() => { sweeping = false; });
+    }, heartbeatIntervalMs);
+    sweep.unref();
     const provider = config.provider ?? makeProvider(config);
     const app = express();
     app.disable("x-powered-by");
@@ -42,10 +57,15 @@ export async function createApp(config: {
     app.use(cors({ origin: config.origin, methods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"], allowedHeaders: ["Content-Type", "X-Local-Client"], exposedHeaders: ["Content-Range", "Accept-Ranges"] }));
     app.use(express.json({ limit: "128kb" }));
     app.use("/api", rateLimit({ windowMs: 60000, limit: 1200, standardHeaders: "draft-8", legacyHeaders: false }));
-    app.use("/api/research", rateLimit({ windowMs: 60000, limit: 6, standardHeaders: "draft-8", legacyHeaders: false }));
+    app.use("/api/research", rateLimit({ windowMs: 60000, limit: 6, standardHeaders: "draft-8", legacyHeaders: false,
+        skip: req => req.method !== "POST" }));
     app.get("/api/health", (_, res) => res.json({ status: "ok", mode: provider.mock ? "mock" : "live" }));
-    app.use("/api", libraryRoutes(db, config.dataDir), annotationRoutes(db), researchRoutes(db, provider));
+    app.use("/api", libraryRoutes(db, config.dataDir), annotationRoutes(db), readerAnnotationRoutes(db, config.dataDir), researchRoutes(db, provider));
     app.use((_, res) => res.status(404).json({ error: { code: "NOT_FOUND", message: "Endpoint not found" } }));
     app.use(errorHandler);
-    return { app, close, db };
+    return { app, db, async close() {
+        clearInterval(sweep);
+        await maintenance;
+        await close();
+    } };
 }

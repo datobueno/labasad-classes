@@ -11,10 +11,22 @@ const synthesis = z.object({ answer: z.string().trim().min(1).max(16000), citati
 export async function generateResponse(provider: Provider, context: ResearchContext, evidence: Evidence[], warnings: string[], intent: string, usage: Usage, signal: AbortSignal) {
   signal.throwIfAborted();
   const prompt = await loadPrompt("response-synthesis");
+  const reference = { type: "integer", minimum: 1, maximum: Math.max(1, evidence.length) };
+  const format = {
+    type: "object", additionalProperties: false, required: ["answer", "citations", "sourceExplanations"],
+    properties: {
+      answer: { type: "string", minLength: 1, maxLength: 16000 },
+      citations: { type: "array", items: reference, maxItems: evidence.length },
+      sourceExplanations: { type: "array", maxItems: evidence.length, items: {
+        type: "object", additionalProperties: false, required: ["number", "explanation"],
+        properties: { number: reference, explanation: { type: "string", minLength: 1, maxLength: 800 } },
+      } },
+    },
+  };
   const result = synthesis.parse(await provider.json(prompt.text, {
     ...context, intent, retrievalWarnings: warnings,
     evidence: evidence.map((item, index) => ({ number: index + 1, title: item.title, excerpt: item.excerpt })),
-  }, usage, signal));
+  }, usage, signal, format));
   const references = [...result.answer.matchAll(/\[(\d+)\]/g)].map(match => Number(match[1]));
   const malformedReference = [...result.answer.matchAll(/\[([^\]\n]*)\]/g)].some(match => /\d|source|fuente/i.test(match[1]) && !/^[1-9]\d*$/.test(match[1]));
   if ([...references, ...result.citations].some(index => index < 1 || index > evidence.length)
@@ -26,7 +38,7 @@ export async function generateResponse(provider: Provider, context: ResearchCont
     throw new ApiError(502, "INVALID_CITATIONS", "Model returned invalid source references");
   }
   const explanations=new Map(result.sourceExplanations.map(item=>[item.number,item.explanation]));
-  if(explanations.size!==result.sourceExplanations.length||explanations.size!==evidence.length
+  if(explanations.size!==result.sourceExplanations.length
     ||result.sourceExplanations.some(item=>item.number>evidence.length)){
     throw new ApiError(502,"INVALID_SOURCE_EXPLANATIONS","Model returned incomplete or invalid source explanations");
   }
@@ -34,6 +46,7 @@ export async function generateResponse(provider: Provider, context: ResearchCont
   const notices = [...context.coverage.warnings, ...warnings];
   if (context.allowWeb && !evidence.length) notices.push("No se han recuperado fuentes externas con evidencia utilizable.");
   return { answer: [...new Set(notices), result.answer].join("\n\n"), promptVersion: prompt.version,
-    evidence:evidence.map((item,index)=>({...item,explanation:explanations.get(index+1)!})),
+    evidence:evidence.map((item,index)=>({...item,explanation:explanations.get(index+1)
+      ??"No se ha generado una explicación de esta fuente. Consulta el extracto para valorar su relación con la pregunta."})),
   };
 }

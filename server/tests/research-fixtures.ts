@@ -14,6 +14,10 @@ export function document(text = "Solar energy and battery storage.") {
 export const context = (text?: string) => buildResearchContext(document(text), {
   question: "What evidence supports this?", selectedText: "", allowWeb: true,
 }, [], [], limits());
+export function sentenceSelection(start: number, end = start) {
+  return { startSentenceId: start, endSentenceId: end, groupId: start, groupSize: 1,
+    relation: "direct" as const, role: "explanation" as const, needsBefore: false, needsAfter: false };
+}
 export function fakeProvider(): Provider & { json: ReturnType<typeof vi.fn>; search: ReturnType<typeof vi.fn>; scrape: ReturnType<typeof vi.fn> } {
   return {
     mock: false,
@@ -21,6 +25,7 @@ export function fakeProvider(): Provider & { json: ReturnType<typeof vi.fn>; sea
       signal.throwIfAborted();
       consumption.inputTokens += 100;
       consumption.outputTokens += 25;
+      if (Array.isArray(data.sentences)) return { extracts: data.sentences.slice(0, 1).map((passage: { id: number }) => sentenceSelection(passage.id)) };
       if (!data.evidence) return { intent: "Compare battery evidence", queries: ["solar battery evidence"] };
       return { answer: data.evidence.length ? "El documento coincide con la evidencia externa [1]." : "No hay evidencia externa suficiente.", citations: data.evidence.length ? [1] : [],
         sourceExplanations:data.evidence.map((item:{number:number})=>({number:item.number,explanation:"Esta fuente explica cómo el almacenamiento apoya la energía solar."})),

@@ -5,7 +5,7 @@ import { createServer } from "vite";
 process.env.VITE_API_BASE_URL ||= "http://127.0.0.1:8787";
 const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: "custom" });
 const base = process.env.VITE_API_BASE_URL + "/api";
-const origin = process.env.FRONTEND_ORIGIN || "http://localhost:5174";
+const origin = process.env.FRONTEND_ORIGIN || "http://localhost:5181";
 const nativeFetch = globalThis.fetch;
 globalThis.fetch = (url, init = {}) => nativeFetch(url, { ...init, headers: { ...init.headers, Origin: origin } });
 let rootFolder;

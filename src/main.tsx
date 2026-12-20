@@ -1,5 +1,6 @@
 import { api, apiBase, type HighlightRecord, type QuestionRecord } from "./api";
 import { AskAnything } from "./AskAnything";
+import { ZoteroReaderHost, type ZoteroReaderHandle } from "./ZoteroReaderHost";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Ellipsis, PanelLeft, PanelRight } from "lucide-react";
@@ -36,6 +37,10 @@ function Reader() {
   const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia(narrowReader).matches);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [source, setSource] = useState<LibrarySource>(exampleSource);
+  const [textSourceId, setTextSourceId] = useState<string | null>(null);
+  const pdfMode = source.remote && source.mimeType === 'application/pdf' && textSourceId !== source.id;
+  const pdfReader = useRef<ZoteroReaderHandle>(null);
+  const [pdfRect, setPdfRect] = useState<number[] | null>(null);
   const [activePanel, setActivePanel] = useState<"chat" | "highlights" | null>("highlights");
   const highlightsOpen = activePanel === "highlights";
   const chatOpen = activePanel === "chat";
@@ -83,9 +88,11 @@ function Reader() {
     guardandoPreguntas: mutating,
     onFavoriteChange: value => void mutateHighlight(highlight.id, { isFavorite: value }),
     onQuestionsChange: questionIds => void mutateHighlight(highlight.id, { questionIds }),
+    onDelete: () => void mutateHighlight(highlight.id),
   })) : highlights.map(({ startOffset, endOffset, ...entry }) => entry);
 
   function navigateHighlight(id: string, from: "text" | "list") {
+    if (pdfMode && from === 'list') pdfReader.current?.navigate({ highlightId: id });
     setLocatedPassage(null);
     setActiveHighlightId(id);
     setNavigation({ id, from });
@@ -94,12 +101,13 @@ function Reader() {
 
   useLayoutEffect(() => {
     if (!locatedPassage || !reader.current) return;
+    if (pdfMode) { pdfReader.current?.navigate(locatedPassage); return; }
     const target = reader.current.querySelector<HTMLElement>("[data-search-passage]");
     if (target) {
       centerHighlight(target, reader.current);
       target.focus({ preventScroll: true });
     }
-  }, [locatedPassage]);
+  }, [locatedPassage, pdfMode]);
 
   useLayoutEffect(() => {
     if (!navigation || !highlightsOpen || !reader.current || !highlightsPanel.current) return;
@@ -113,6 +121,7 @@ function Reader() {
   }, [navigation, highlightsOpen, source.id]);
 
   useEffect(() => {
+    if (pdfMode) return;
     function readSelection() {
       const selection = window.getSelection();
       if (
@@ -144,7 +153,17 @@ function Reader() {
 
     document.addEventListener("selectionchange", readSelection);
     return () => document.removeEventListener("selectionchange", readSelection);
-  }, [source]);
+  }, [source, pdfMode]);
+
+  useEffect(() => {
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      setSelectedRange(null); setPdfRect(null); setComposerPosition(null); setPassage(''); setOffsets(null);
+      if (pdfMode) pdfReader.current?.clearSelection(); else { window.getSelection()?.removeAllRanges(); reader.current?.focus(); }
+    }
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [pdfMode]);
 
   useLayoutEffect(() => {
     const scroll = reader.current;
@@ -154,6 +173,18 @@ function Reader() {
 
     function positionComposer() {
       const range = selectedRange;
+      if (pdfMode && pdfRect) {
+        const bounds = stage.getBoundingClientRect();
+        const frame = scroll.querySelector<HTMLIFrameElement>('.zotero-host > iframe')?.getBoundingClientRect();
+        if (!frame) { setComposerPosition(null); return; }
+        const left = frame.left - bounds.left;
+        const top = frame.top - bounds.top;
+        if (top + pdfRect[3] <= 0 || top + pdfRect[1] >= bounds.height) { setComposerPosition(null); return; }
+        const halfWidth = Math.min(453, bounds.width - 32) / 2;
+        setComposerPosition({ left: Math.max(16 + halfWidth, Math.min(bounds.width - 16 - halfWidth, left + (pdfRect[0] + pdfRect[2]) / 2)),
+          top: Math.min(bounds.height - 8, Math.max(64, top + pdfRect[1] - 12)) });
+        return;
+      }
       if (!range || !passage || !scroll.contains(range.commonAncestorContainer)) {
         setComposerPosition(null);
         return;
@@ -181,9 +212,11 @@ function Reader() {
       window.removeEventListener("resize", positionComposer);
       observer.disconnect();
     };
-  }, [passage, source, selectedRange]);
+  }, [passage, source, selectedRange, pdfMode, pdfRect]);
 
   function selectSource(nextSource: LibrarySource) {
+    setTextSourceId(null); setPdfRect(null);
+    if (nextSource.remote && nextSource.mimeType === 'application/pdf') { setSidebarOpen(false); setActivePanel(null); }
     setLocatedPassage(null);
     setActiveHighlightId(null);
     setNavigation(null);
@@ -202,6 +235,7 @@ function Reader() {
 
   async function addHighlight() {
     if (!passage) return;
+    if (pdfMode) { pdfReader.current?.addHighlight(); return; }
     if(source.remote){if(!offsets)return;const id=source.id;try{await api("/documents/"+id+"/highlights","POST",{selectedText:passage,...offsets});await loadAnnotations(id);if(activeSource.current===id){setActivePanel("highlights");window.getSelection()?.removeAllRanges();setPassage("");setOffsets(null);}}catch(e){if(activeSource.current===id)setError(String(e));}return;}
     if (!offsets) return;
     const highlightId = crypto.randomUUID();
@@ -261,7 +295,15 @@ function Reader() {
               Añadir subrayado
             </button>
           )}
-          {source.remote&&<details className="document-actions"><summary className="reader-icon" aria-label="Opciones de la fuente"><Ellipsis size={22}/></summary><a href={apiBase+"/documents/"+source.id+"/file"} target="_blank" rel="noopener">Abrir original</a></details>}
+          {source.remote&&<details className="document-actions"><summary className="reader-icon" aria-label="Opciones de la fuente"><Ellipsis size={22}/></summary>
+            <div className="document-actions-menu">
+              <a href={apiBase+"/documents/"+source.id+"/file"} target="_blank" rel="noopener">Abrir original</a>
+              {source.mimeType === 'application/pdf' && <>
+                <button type="button" onClick={() => { setTextSourceId(pdfMode ? source.id : null); setPdfRect(null); setPassage(''); setOffsets(null); setComposerPosition(null); }}>{pdfMode ? 'Vista de texto' : 'Ver PDF original'}</button>
+                {pdfMode && <>{[['previous','Página anterior'],['next','Página siguiente'],['zoomIn','Ampliar'],['zoomOut','Reducir'],['fit','Ajustar página'],['find','Buscar en el PDF']].map(([command,label]) => <button key={command} type="button" disabled={command === 'find' && source.extractionStatus === 'no_text'} onClick={() => pdfReader.current?.command(command)}>{label}</button>)}</>}
+              </>}
+            </div>
+          </details>}
           {source.id === exampleSource.id && <details className="document-actions">
             <summary className="reader-icon" aria-label="Opciones de la fuente"><Ellipsis size={22} /></summary>
             <a href={`${import.meta.env.BASE_URL}assets/lector-ejemplo.pdf`} target="_blank" rel="noopener">
@@ -283,8 +325,16 @@ function Reader() {
           onSelectSource={selectSource} />
 
         <div className="reader-stage">
-        <main className="reader-scroll" data-anchored={activeHighlightId ? true : undefined} aria-label="Lector de documento" tabIndex={0} ref={reader}>
-          <article className="document-page" lang={source.lang} aria-labelledby="document-title">
+        <main className="reader-scroll" data-pdf={pdfMode || undefined} data-anchored={activeHighlightId ? true : undefined} aria-label="Lector de documento" tabIndex={0} ref={reader}>
+          {pdfMode ? <ZoteroReaderHost key={source.id} ref={pdfReader} documentId={source.id} title={reading.title} pages={source.pages ?? []} highlights={remoteHighlights} hasText={source.extractionStatus !== 'no_text'}
+            onSelection={selection => {
+              setPdfRect(selection?.rect ?? null); setPassage(selection?.selectedText ?? '');
+              setOffsets(selection ? { startOffset: selection.startOffset, endOffset: selection.endOffset, page: selection.page } : null);
+              if (selection) setResearchSelection(selection.selectedText.slice(0,12000));
+            }}
+            onAnnotationSelected={id => navigateHighlight(id, 'text')}
+            onSaved={() => { loadAnnotations(source.id).catch(e => setError(String(e))); }}
+            onFallback={() => { setTextSourceId(source.id); setPdfRect(null); setPassage(''); setOffsets(null); setComposerPosition(null); }} /> : <article className="document-page" lang={source.lang} aria-labelledby="document-title">
             <header className="document-heading">
               <p className="document-eyebrow">{reading.authors}</p>
               <h1 id="document-title">{reading.title}{reading.subtitle && <><br />{reading.subtitle}</>}</h1>
@@ -297,7 +347,7 @@ function Reader() {
                 {section.paragraphs.map(paragraph => <p key={paragraph.startOffset} data-page-offset={paragraph.startOffset} data-page={paragraph.page}>{renderHighlightedText(paragraph.text, paragraph.startOffset, paragraph.researchStartOffset)}</p>)}
               </section>
             ))}
-          </article>
+          </article>}
         </main>
         <div className="reader-composer-dock" ref={composerDock} hidden={!composerPosition}
           style={composerPosition ? { left: composerPosition.left, top: composerPosition.top } : undefined}>

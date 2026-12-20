@@ -13,6 +13,13 @@ export const highlights = sqliteTable("highlights", {
 export const questions = sqliteTable("questions", {
   id:id(), documentId:text("document_id").notNull().references(()=>documents.id,{onDelete:"cascade"}), content:text("content").notNull(), ...dates()
 },t=>[index("questions_document").on(t.documentId)]);
+export const readerAnnotations = sqliteTable("reader_annotations", {
+  highlightId: text("highlight_id").primaryKey().references(()=>highlights.id,{onDelete:"cascade"}),
+  documentId: text("document_id").notNull().references(()=>documents.id,{onDelete:"cascade"}),
+  annotationId: text("annotation_id").notNull(), version: integer("version").notNull(),
+  fileDigest: text("file_digest").notNull(), position: text("position",{mode:"json"}).$type<import('../services/reader-anchor.js').ReaderPosition>().notNull(),
+  sortIndex: text("sort_index").notNull(), ...dates()
+},t=>[uniqueIndex("reader_annotation_identity").on(t.documentId,t.annotationId)]);
 export const highlightQuestions = sqliteTable("highlight_questions", {
   highlightId:text("highlight_id").notNull().references(()=>highlights.id,{onDelete:"cascade"}), questionId:text("question_id").notNull().references(()=>questions.id,{onDelete:"cascade"})
 },t=>[primaryKey({columns:[t.highlightId,t.questionId]}),index("hq_question").on(t.questionId)]);

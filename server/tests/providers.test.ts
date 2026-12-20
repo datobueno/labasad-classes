@@ -1,13 +1,105 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { makeProvider } from "../services/providers.js";
-import { usage } from "./research-fixtures.js";
+import { context, document, limits, sentenceSelection, usage } from "./research-fixtures.js";
+import { investigate } from "../agents/research.js";
 
 const provider = () => makeProvider({ mode: "live", groqKey: "test-groq", firecrawlKey: "test-firecrawl" });
 const signal = () => new AbortController().signal;
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+
+describe("Groq structured document extraction", () => {
+  it("sends the extraction schema without streaming and materializes literal passages", async () => {
+    const selection = { extracts: [sentenceSelection(1)] };
+    const fetch = vi.fn().mockResolvedValue(response({ choices: [{ message: { content: JSON.stringify(selection) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 40, completion_tokens: 30 } }));
+    vi.stubGlobal("fetch", fetch);
+    const text = "Las baterías almacenan energía solar sobrante.", u = usage();
+    const result = await investigate(provider(), { ...context(text), question: "Extrae los pasajes sobre baterías", allowWeb: false }, u, [], signal(), limits(), document(text));
+    expect(result.answer).toContain(`«${text}»`);
+    expect(result.evidence).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body.stream).toBeUndefined();
+    expect(body.stream_options).toBeUndefined();
+    expect(body.response_format).toMatchObject({ type: "json_schema", json_schema: { strict: true,
+      schema: { required: ["extracts"], additionalProperties: false, properties: { extracts: { items: {
+        required: ["startSentenceId", "endSentenceId", "groupId", "groupSize", "relation", "role", "needsBefore", "needsAfter"],
+        properties: { startSentenceId: { enum: [1] }, endSentenceId: { enum: [1] } },
+      } } } } } });
+    expect(u).toMatchObject({ inputTokens: 40, outputTokens: 30, searchCalls: 0, scrapeCalls: 0 });
+  });
+
+  it("delivers a completed structured block to the sink and preserves sink errors without retrying", async () => {
+    const fetch = vi.fn().mockImplementation(async () => response({ choices: [{ message: { content: '{"extracts":[]}' }, finish_reason: "stop" }] }));
+    vi.stubGlobal("fetch", fetch);
+    const format = { type: "object", additionalProperties: false, required: ["extracts"], properties: { extracts: { type: "array", items: { type: "integer" } } } };
+    const sink = vi.fn(async () => {}), p = provider();
+    await expect(p.json("system", {}, usage(), signal(), format, sink)).resolves.toEqual({ extracts: [] });
+    expect(sink).toHaveBeenCalledExactlyOnceWith('{"extracts":[]}');
+    expect(JSON.parse(fetch.mock.calls[0][1].body).response_format.json_schema.schema).toEqual(format);
+    const failure = new Error("persistence failed");
+    sink.mockRejectedValueOnce(failure);
+    await expect(p.json("system", {}, usage(), signal(), format, sink)).rejects.toBe(failure);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["invalid JSON", "stop", "INVALID_MODEL_OUTPUT"],
+    ['{"extracts":[]}', "length", "MODEL_OUTPUT_LIMIT"],
+  ])("does not publish an invalid or truncated structured block", async (content, finish_reason, code) => {
+    const fetch = vi.fn().mockResolvedValue(response({ choices: [{ message: { content }, finish_reason }] }));
+    vi.stubGlobal("fetch", fetch);
+    const sink = vi.fn(async () => {});
+    await expect(provider().json("system", {}, usage(), signal(), { type: "object" }, sink)).rejects.toMatchObject({ code });
+    expect(sink).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("existing GPT-OSS and Firecrawl HTTP integration", () => {
+  it("uses Groq token headers to pause calls before starting their HTTP timeout", async () => {
+    vi.useFakeTimers();
+    const timeouts = vi.spyOn(AbortSignal, "timeout");
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ message: { content: "{}" } }] }), { headers: {
+        "x-ratelimit-limit-tokens": "10000", "x-ratelimit-remaining-tokens": "0", "x-ratelimit-reset-tokens": "1s",
+      } }))
+      .mockResolvedValueOnce(response({ choices: [{ message: { content: "{}" } }] }));
+    vi.stubGlobal("fetch", fetch);
+    const p = provider();
+    await p.json("system", {}, usage(), signal());
+    const pending = p.json("system", {}, usage(), signal());
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(timeouts).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1099);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    await pending;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(timeouts).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares the model queue across calls and keeps concurrent token accounting exact", async () => {
+    const releases: (() => void)[] = [];
+    const fetch = vi.fn(async () => {
+      const index = releases.length;
+      await new Promise<void>(resolve => releases.push(resolve));
+      return response({ choices: [{ message: { content: "{}" } }], usage: { prompt_tokens: index + 10, completion_tokens: index + 1 } });
+    });
+    vi.stubGlobal("fetch", fetch);
+    const p = provider(), u = usage();
+    const requests = Array.from({ length: 3 }, () => p.json("system", {}, u, signal()));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    releases[1]();
+    await requests[1];
+    expect(fetch).toHaveBeenCalledTimes(3);
+    releases[2]();
+    releases[0]();
+    await Promise.all(requests);
+    expect(u).toMatchObject({ inputTokens: 33, outputTokens: 6 });
+  });
+
   it("reduces the output allowance once when a Groq 413 provides an actionable token budget", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const fetch = vi.fn()
@@ -163,4 +255,33 @@ describe("existing GPT-OSS and Firecrawl HTTP integration", () => {
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+});
+
+it("streams Groq content before completion and accounts terminal usage", async () => {
+  let transport!: ReadableStreamDefaultController<Uint8Array>;
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) => new Response(new ReadableStream({ start(controller) { transport = controller; } })));
+  vi.stubGlobal("fetch", fetch);
+  const chunks: string[] = [], u = usage();
+  const p = provider();
+  const result = p.json("system", {}, u, signal(), undefined, async content => { chunks.push(content); });
+  await vi.waitFor(() => expect(transport).toBeDefined());
+  const frame = (value: unknown) => new TextEncoder().encode(`data: ${JSON.stringify(value)}\n\n`);
+  transport.enqueue(frame({ choices: [{ delta: { content: '{"extracts":[]}' }, finish_reason: null }] }));
+  await vi.waitFor(() => expect(chunks).toHaveLength(1));
+  expect(JSON.parse(String(fetch.mock.calls[0][1].body)).stream).toBe(true);
+  transport.enqueue(frame({ choices: [{ delta: {}, finish_reason: "stop" }] }));
+  transport.enqueue(frame({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 9 } }));
+  transport.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
+  transport.close();
+  expect(await result).toEqual({ extracts: [] });
+  expect(u).toMatchObject({ inputTokens: 7, outputTokens: 9 });
+});
+
+it("does not retry or complete a truncated Groq stream after delivering content", async () => {
+  const fetch = vi.fn(async () => new Response('data: {"choices":[{"delta":{"content":"{}"}}]}\n\n'));
+  vi.stubGlobal("fetch", fetch);
+  const seen: string[] = [];
+  await expect(provider().json("system", {}, usage(), signal(), undefined, async content => { seen.push(content); })).rejects.toMatchObject({ code: "PROVIDER_RESPONSE" });
+  expect(seen).toEqual(["{}"]);
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

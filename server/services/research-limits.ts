@@ -17,8 +17,13 @@ const schema = z.object({
   retries: integer(1, 2, 0),
 });
 export type ResearchLimits = z.infer<typeof schema>;
-export function researchLimits(env: NodeJS.ProcessEnv = process.env): ResearchLimits {
-  return schema.parse({
+export function researchLimits(env: NodeJS.ProcessEnv = process.env, modelProvider = env.RESEARCH_MODEL_PROVIDER): ResearchLimits {
+  // Local inference includes loading the model on the user's machine.
+  const selected = modelProvider === "ollama" ? schema.extend({
+    providerTimeoutMs: integer(300000, 600000),
+    requestTimeoutMs: integer(660000, 900000),
+  }) : schema;
+  return selected.parse({
     maxQueries: env.RESEARCH_MAX_QUERIES, resultsPerQuery: env.RESEARCH_RESULTS_PER_QUERY,
     maxScrapes: env.RESEARCH_MAX_SCRAPES, documentChars: env.RESEARCH_DOCUMENT_CHARS,
     highlightChars: env.RESEARCH_HIGHLIGHT_CHARS, historyChars: env.RESEARCH_HISTORY_CHARS,

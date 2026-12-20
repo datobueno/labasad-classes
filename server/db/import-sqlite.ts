@@ -5,8 +5,8 @@ import { getTableColumns, sql } from 'drizzle-orm';
 import { connectDatabase } from './index.js';
 import * as schema from './schema.js';
 
-export const importTables = ['folders', 'documents', 'highlights', 'questions', 'highlightQuestions', 'conversations', 'messages', 'research', 'websource'] as const;
-const jsonColumns = new Set(['pages', 'anchor', 'queries', 'usage']);
+export const importTables = ['folders', 'documents', 'highlights', 'questions', 'highlightQuestions', 'conversations', 'messages', 'research', 'websource', 'readerAnnotations'] as const;
+const jsonColumns = new Set(['pages', 'anchor', 'queries', 'usage', 'position']);
 
 // Read one consistent snapshot; never migrate or modify the source database.
 export function readSqliteSnapshot(filename: string) {
@@ -18,7 +18,8 @@ export function readSqliteSnapshot(filename: string) {
       if ((source.pragma('foreign_key_check') as unknown[]).length) throw Error('SQLite contains broken relationships');
       return Object.fromEntries(importTables.map(key => {
         const table = schema[key];
-        const tableName = key === 'highlightQuestions' ? 'highlight_questions' : key === 'websource' ? 'sources' : key;
+        const tableName = key === 'highlightQuestions' ? 'highlight_questions' : key === 'websource' ? 'sources' : key === 'readerAnnotations' ? 'reader_annotations' : key;
+        if (key === 'readerAnnotations' && !source.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='reader_annotations'").get()) return [key, []];
         const columns = getTableColumns(table);
         const rows = source.prepare(`SELECT * FROM "${tableName}"`).all() as Record<string, unknown>[];
         return [key, rows.map(row => Object.fromEntries(Object.entries(columns).map(([field, column]) => {

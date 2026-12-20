@@ -1,19 +1,18 @@
-/** Keep each document range once, including quotes already covered by a longer one. */
+/** Preserve arrival order and every visible card; only exact ranges are duplicates. */
 export function uniqueDocumentPassages<T extends { startOffset: number; endOffset: number }>(passages: readonly T[]): T[] {
-  const ordered = [...passages].sort((a, b) => a.startOffset - b.startOffset || b.endOffset - a.endOffset);
-  const unique: T[] = [];
-  let furthestEnd = -1;
-  for (const passage of ordered) {
-    if (passage.endOffset <= furthestEnd) continue;
-    unique.push(passage);
-    furthestEnd = passage.endOffset;
-  }
-  return unique;
+  const seen = new Set<string>();
+  return passages.filter(passage => {
+    const key = `${passage.startOffset}:${passage.endOffset}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /** Read the existing document lookup response without changing the API contract. */
 export function documentSearchResults(answer: string) {
-  if (!answer.startsWith("Búsqueda en todo el texto extraído.")) return null;
+  const partial = answer.startsWith("Búsqueda en el contexto seleccionado.");
+  if (!partial && !answer.startsWith("Búsqueda en todo el texto extraído.")) return null;
   const passages = [...answer.matchAll(/(?:^|\n\n)\d+\. ((?:Página[^\n]*|Párrafo[^\n]*) · caracteres \d+–\d+)\n«([\s\S]*?)»(?=\n\n\d+\. |\s*$)/g)]
     .map((match, index) => {
       const offsets = /caracteres (\d+)–(\d+)$/.exec(match[1])!;
@@ -22,7 +21,7 @@ export function documentSearchResults(answer: string) {
     });
   if (!passages.length) return null;
   return {
-    summary: `He encontrado ${passages.length} ${passages.length === 1 ? "pasaje relacionado" : "pasajes relacionados"} en el documento.`,
+    summary: `He encontrado ${passages.length} ${passages.length === 1 ? "extracto literal" : "extractos literales"} ${partial ? "en el contexto seleccionado. No se ha revisado todo el documento." : "en el documento."}`,
     passages,
   };
 }

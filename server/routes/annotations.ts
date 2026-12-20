@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { eq, and } from "drizzle-orm";
 import { z } from "zod";
 import type { Store } from "../db/index.js";
-import { highlights, questions, highlightQuestions } from "../db/schema.js";
+import { highlights, questions, highlightQuestions, readerAnnotations } from "../db/schema.js";
 import { getDocument, dates, now } from "./library.js";
 import { missing, invalid } from "../middleware/errors.js";
 const attrs = z.object({ color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), note: z.string().max(10000).optional(), isFavorite: z.boolean().optional() }).strict();
@@ -43,6 +43,7 @@ export function annotationRoutes(db: Store) {
                 if ((await q(id)).documentId !== item.documentId)
                     throw invalid("Question belongs to another document");
         (await db.transaction(async (tx) => {
+            if (reposition) await tx.delete(readerAnnotations).where(eq(readerAnnotations.highlightId, item.id));
             (await tx.update(highlights).set({ ...rest, ...a, updatedAt: now() }).where(eq(highlights.id, item.id)));
             if (questionIds) {
                 (await tx.delete(highlightQuestions).where(eq(highlightQuestions.highlightId, item.id)));

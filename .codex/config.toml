@@ -1,0 +1,29 @@
+# Project-local roles. Model and reasoning settings inherit from the parent.
+# Three delegated threads plus the primary coordinator at most.
+[agents]
+max_threads = 3
+max_depth = 1
+
+[agents.coordinator]
+description = "GoodPoint: scope, exclusive file ownership, shared contracts and final integration."
+config_file = "roles/coordinator.toml"
+
+[agents.frontend]
+description = "GoodPoint: React/TSX, project CSS, library, Ask and conversation interactions."
+config_file = "roles/frontend.toml"
+
+[agents.pdf]
+description = "GoodPoint: Zotero iframe, selection, canonical text mapping and PDF annotation synchronization."
+config_file = "roles/pdf.toml"
+
+[agents.backend]
+description = "GoodPoint: Express/TypeScript, PostgreSQL/Drizzle, research services, providers and persistence."
+config_file = "roles/backend.toml"
+
+[agents.qa]
+description = "GoodPoint: independent regression review and targeted Vitest, Supertest and Playwright verification."
+config_file = "roles/qa.toml"
+
+[agents.designer]
+description = "GoodPoint: read-only UX/Figma review of reader, Ask, library and annotation flows."
+config_file = "roles/designer.toml"

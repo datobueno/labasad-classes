@@ -57,6 +57,7 @@
 }
 
 .search-results-list > li { position: relative; flex: none; min-width: 0; }
+.search-results-list > li:focus { outline: 2px solid var(--foreground, #525252); outline-offset: 4px; border-radius: 12px; }
 .search-results-list > li:focus-within, .search-result-card:focus-within { z-index: 1; }
 .search-results-list > li:has(.question-popover), .search-result-card:has(.question-popover) { z-index: 2; }
 .search-results-list > li:last-child:has(.question-popover) { padding-bottom: 248px; }
