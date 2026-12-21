@@ -11,6 +11,17 @@ try {
   const page = { page: 1, startOffset: 40, text: repeated };
   assert.deepEqual(canonicalSelection(selection(repeated, 12, 16), [page]), { selectedText: 'Same', startOffset: 52, endOffset: 56, page: 1 });
   assert.throws(() => canonicalSelection(selection('Different Same text.', 10, 14), [page]), /inequívoca/);
+  const entityText = 'Introduction. Alice studies rivers. Bob studies forests. Alice studies mountains. Closing.';
+  const entityPage = { page: 1, startOffset: 100, text: entityText };
+  const pdfText = 'PDF header. ' + entityText + ' PDF footer.';
+  for (const localStart of [entityText.indexOf('Alice'), entityText.lastIndexOf('Alice')]) {
+    const recovered = engineRange(entityPage, [...pdfText], 100 + localStart, 105 + localStart);
+    assert.equal(recovered.start, pdfText.indexOf(entityText) + localStart);
+    assert.deepEqual(canonicalSelection({ annotation, rect: [], segments: [recovered] }, [entityPage]), {
+      selectedText: 'Alice', startOffset: 100 + localStart, endOffset: 105 + localStart, page: 1,
+    });
+  }
+  assert.throws(() => engineRange(page, [...'Different Same text. Same again.'], 40, 44), /inequívoca/);
   const punctuated = { page: 1, startOffset: 0, text: '-word- next' };
   assert.deepEqual(canonicalSelection(selection(punctuated.text, 0, 6), [punctuated]), { selectedText: '-word-', startOffset: 0, endOffset: 6, page: 1 });
   const recoveredPunctuation = engineRange(punctuated, [...punctuated.text], 0, 6);

@@ -51,6 +51,11 @@ export function initialProgress(timeoutMs: number, now = Date.now()): ResearchPr
     completedCalls: 0, activeCalls: 0, queuedCalls: 0, waitingReason: null, retryAt: null };
 }
 
+export function initialDocumentReview(key: string, request?: ReviewRequest): DocumentReview {
+  return { key, passages: [], cacheHit: false, ...(request ? { request: structuredClone(request) } : {}),
+    metrics: { firstCardMs: null, cardIntervalsMs: [], totalMs: null, queueMs: 0, loadMs: null, promptEvalMs: null, generationMs: null } };
+}
+
 const context = new AsyncLocalStorage<ResearchTracker>();
 export const currentResearch = () => context.getStore();
 export const withResearch = <T>(tracker: ResearchTracker, run: () => T): T => context.run(tracker, run);
@@ -74,10 +79,9 @@ export class ResearchTracker {
 
   snapshot(): ResearchProgress { return structuredClone(this.value); }
 
-  async beginReview(key: string) {
-    const cached = await this.findReview?.(key);
-    this.value.documentReview = { key, passages: [], cacheHit: !!cached,
-      metrics: { firstCardMs: null, cardIntervalsMs: [], totalMs: null, queueMs: 0, loadMs: null, promptEvalMs: null, generationMs: null } };
+  async beginReview(key: string, reuseCompletedReview = true) {
+    const cached = reuseCompletedReview ? await this.findReview?.(key) : undefined;
+    this.value.documentReview = { ...initialDocumentReview(key, this.value.documentReview?.request), cacheHit: !!cached };
     this.advance();
     return cached;
   }
@@ -85,7 +89,7 @@ export class ResearchTracker {
   async passage(passage: DocumentPassage) { await this.passageGroup([passage]); }
 
   /** A dependent introduction and its developments become visible in one committed snapshot. */
-  async passageGroup(passages: DocumentPassage[]) {
+  async passageGroup(passages: DocumentPassage[], order: "arrival" | "source" = "arrival") {
     if (this.stopped) throw new Error("Review already stopped");
     const review = this.value.documentReview;
     if (!review) return;
@@ -97,6 +101,7 @@ export class ResearchTracker {
       else metrics.cardIntervalsMs.push(elapsed - metrics.firstCardMs - metrics.cardIntervalsMs.reduce((sum, ms) => sum + ms, 0));
       review.passages.push(passage);
     }
+    if (order === "source") review.passages.sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
     this.advance();
     await this.flush();
   }

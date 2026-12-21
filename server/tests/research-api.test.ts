@@ -15,6 +15,7 @@ import { messages, researchProgress, documents } from "../db/schema.js";
 import { initialProgress } from "../services/research-progress.js";
 import { progressRow, reconcileResearch } from "../services/research-progress-store.js";
 import { researchLimits } from "../services/research-limits.js";
+import { makeSemanticDocumentSearch } from "../services/semantic-document-search.js";
 describe("contextual research API with simulated providers", () => {
     let database: Awaited<ReturnType<typeof testDatabase>>;
     let dir: string, app: Awaited<ReturnType<typeof createApp>>, p: ReturnType<typeof fakeProvider>, server: Server | undefined;
@@ -37,6 +38,104 @@ describe("contextual research API with simulated providers", () => {
     const local = (r: request.Test) => r.set("X-Local-Client", "labasad");
     const upload = async (text = "Solar energy and battery storage.") => (await local(client().post("/api/documents")).attach("file", Buffer.from(text), "energy.txt").expect(201)).body;
     const ask = (documentId: string, extra = {}) => local(client().post("/api/research")).send({ documentId, question: "Compare this with external evidence", allowExternal: true, allowWeb: true, ...extra });
+    it("starts local Nomic without consent and persists the existing answer, cards and history contracts", async () => {
+        const embed = vi.fn(async (input: string[], consumption: { inputTokens: number }) => {
+            consumption.inputTokens += input.length * 5;
+            return input.map(() => Float32Array.from([1, 0]));
+        });
+        p.documentSearch = makeSemanticDocumentSearch({ identity: "nomic-test", embed });
+        await client().get("/api/health").expect(200).expect(res => {
+            expect(res.body).toMatchObject({ mode: "live", localDocumentSearch: true });
+            expect(res.headers["cache-control"]).toBe("no-store");
+        });
+        const d = await upload("Los empleados deciden cómo organizar su trabajo.");
+        const result = (await ask(d.id, { question: "Encuentra extractos sobre autonomía", selectedText: "Los empleados", allowExternal: false, allowWeb: false }).expect(200)).body;
+        expect(result).toMatchObject({ status: "completed", mode: "live", queries: [], websources: [],
+            usage: { inputTokens: 10, outputTokens: 0, searchCalls: 0, scrapeCalls: 0 } });
+        expect(result.answer).toContain("«Los empleados deciden cómo organizar su trabajo.»");
+        expect(p.json).not.toHaveBeenCalled(); expect(p.search).not.toHaveBeenCalled(); expect(p.scrape).not.toHaveBeenCalled();
+        const history = (await client().get(`/api/conversations/${result.conversationId}/messages`).expect(200)).body;
+        expect(history.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+        expect(history[1].content).toBe(result.answer);
+        const review = (await client().get(`/api/conversations/${result.conversationId}/research`).expect(200)).body[0];
+        expect(review).toMatchObject({ status: "completed", progress: { phase: "completed", documentReview: {
+            request: { question: "Encuentra extractos sobre autonomía", selectedText: "Los empleados", highlightIds: [] },
+            passages: [{ startOffset: 0, endOffset: "Los empleados deciden cómo organizar su trabajo.".length, parts: [{ page: 1, startOffset: 0, text: "Los empleados deciden cómo organizar su trabajo." }] }],
+        } } });
+        // A follow-up still embeds its query, reusing only this document's index.
+        await ask(d.id, { conversationId: result.conversationId, question: "Encuentra extractos sobre decisiones", allowExternal: false, allowWeb: false }).expect(200);
+        expect(embed).toHaveBeenCalledTimes(3);
+        const updated = (await client().get(`/api/conversations/${result.conversationId}/research`).expect(200)).body;
+        expect(updated.find((row: { id: string }) => row.id !== review.id).progress.documentReview.request.selectedText).toBe("");
+        // A new application/DB connection must recover the original selection, not the follow-up's.
+        const reopened = await createApp({ databaseUrl: database.databaseUrl, dataDir: dir, origin: "http://localhost:5173", mode: "live", provider: p });
+        try {
+            const restored = (await request(reopened.app).get(`/api/research/${review.id}`).expect(200)).body;
+            expect(restored.progress.documentReview.request).toEqual({ question: "Encuentra extractos sobre autonomía", selectedText: "Los empleados", highlightIds: [] });
+        } finally { await reopened.close(); }
+    });
+
+    it("exposes committed local cards through progress while embeddings and the original POST are still pending", async () => {
+        let unblock!: () => void, entered!: () => void;
+        const gate = new Promise<void>(resolve => { unblock = resolve; });
+        const indexing = new Promise<void>(resolve => { entered = resolve; });
+        p.documentSearch = makeSemanticDocumentSearch({ identity: "progressive-api", async embed(input) {
+            if (input[0].startsWith("search_document:")) { entered(); await gate; }
+            return input.map(() => Float32Array.from([1, 0]));
+        } });
+        const d = await upload("La autonomía permite decidir.\n\nLa autonomía incluye organizar las tareas.");
+        const conversation = (await local(client().post(`/api/documents/${d.id}/conversations`)).send({}).expect(201)).body;
+        let finished = false;
+        const result = ask(d.id, { conversationId: conversation.id, question: "Encuentra extractos sobre autonomía", allowExternal: false, allowWeb: false })
+            .then(response => { finished = true; return response; });
+        try {
+            await indexing;
+            const [running] = (await client().get(`/api/conversations/${conversation.id}/research`).expect(200)).body;
+            expect(finished).toBe(false);
+            expect(running.status).toBe("pending");
+            expect(running.progress.documentReview.passages).toHaveLength(2);
+            expect(running.progress.documentReview.passages[0].excerpt).toBe("La autonomía permite decidir.");
+            expect(p.json).not.toHaveBeenCalled(); expect(p.search).not.toHaveBeenCalled();
+            unblock(); expect((await result).status).toBe(200);
+        } finally { unblock(); await result; }
+    });
+
+    it("saves the selected context with the question before even an oversized Nomic query fails", async () => {
+        const embed = vi.fn(async (input: string[]) => input.map(() => Float32Array.from([1, 0])));
+        p.documentSearch = makeSemanticDocumentSearch({ identity: "nomic-test", embed });
+        const selectedText = "contexto ".repeat(300);
+        const d = await upload(selectedText);
+        await ask(d.id, { question: "busca extractos de esto", selectedText, allowExternal: false, allowWeb: false }).expect(422);
+        expect(embed).not.toHaveBeenCalled();
+        const [saved] = await app.db.select().from(researchProgress);
+        expect(saved.snapshot.documentReview?.request).toEqual({ question: "busca extractos de esto", selectedText, highlightIds: [] });
+        expect((await app.db.select().from(research))[0]).toMatchObject({ status: "failed", error: "CONTEXT_LIMIT" });
+    });
+
+    it("exempts explicit local lookups with web checked, but still requires consent for the actual external route", async () => {
+        const embed = vi.fn(async (input: string[]) => input.map(() => Float32Array.from([1, 0])));
+        p.documentSearch = makeSemanticDocumentSearch({ identity: "nomic-test", embed });
+        const d = await upload();
+        await ask(d.id, { question: "Encuentra extractos sobre energía", allowExternal: false, allowWeb: true }).expect(200);
+        expect(p.json).not.toHaveBeenCalled(); expect(p.search).not.toHaveBeenCalled();
+        await ask(d.id, { allowExternal: false, allowWeb: true }).expect(403);
+        expect(embed).toHaveBeenCalledTimes(2);
+        await ask(d.id, { allowExternal: true, allowWeb: true }).expect(200);
+        expect(p.json).toHaveBeenCalledTimes(2); expect(p.search).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps document validation before Nomic and records local failures without cloud calls", async () => {
+        const embed = vi.fn(async () => { throw new ApiError(504, "PROVIDER_TIMEOUT", "Ollama no disponible"); });
+        p.documentSearch = makeSemanticDocumentSearch({ identity: "nomic-test", embed });
+        const d = await upload();
+        await ask(d.id, { allowExternal: false, allowWeb: false, selectedText: "text from another document" }).expect(400);
+        expect(embed).not.toHaveBeenCalled();
+        const response = await ask(d.id, { allowExternal: false, allowWeb: false }).expect(504);
+        expect(response.body.error.code).toBe("PROVIDER_TIMEOUT");
+        expect(p.json).not.toHaveBeenCalled(); expect(p.search).not.toHaveBeenCalled();
+        expect((await app.db.select().from(research))[0]).toMatchObject({ status: "failed", error: "PROVIDER_TIMEOUT" });
+    });
+
     it("uses local deadlines and saves literal document extracts with one model call", async () => {
         p.limits = researchLimits({}, "ollama");
         const d = await upload();

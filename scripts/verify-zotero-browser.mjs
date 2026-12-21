@@ -16,10 +16,11 @@ async function waitSaved(predicate){
 async function open(){
  await page.goto('http://localhost:5189/');
  await page.getByText('Zotero columns fixture.pdf',{exact:true}).click();
- await page.frameLocator('.zotero-host > iframe').frameLocator('#primary-view > iframe').locator('.textLayer span').first().waitFor();
+ await page.getByRole('button',{name:'Ver PDF original',exact:true}).click();
+ await view().locator('.textLayer span').first().waitFor();
  await page.waitForFunction(()=>document.querySelector('.zotero-host')?.getAttribute('aria-busy')==='false');
 }
-function view(){return page.frameLocator('.zotero-host > iframe').frameLocator('#primary-view > iframe');}
+function view(){return page.frameLocator('.zotero-host > iframe').frameLocator('#primary-view > iframe:visible');}
 async function select(index=0){await view().locator('.textLayer span').nth(index).dblclick({position:{x:10,y:8}});await page.getByRole('textbox',{name:'Pregunta sobre el documento',exact:true}).waitFor();}
 try{
  for(const h of await records())await page.request.delete(`${api}/highlights/${h.id}`,{headers:{'X-Local-Client':'labasad'}});
@@ -101,6 +102,7 @@ try{
  assert.equal(await view().locator('.textLayer span').count(),0);
  await page.getByRole('button',{name:'Biblioteca',exact:true}).click();
  await page.getByText('Zotero original example.pdf',{exact:true}).click();
+ await page.getByRole('button',{name:'Ver PDF original',exact:true}).click();
  await view().locator('.textLayer span').first().waitFor();
  await page.waitForFunction(()=>document.querySelector('.zotero-host')?.getAttribute('aria-busy')==='false');
  await page.screenshot({path:'.validation/zotero-original-example.png'});

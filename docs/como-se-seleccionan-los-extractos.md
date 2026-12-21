@@ -2,6 +2,8 @@
 
 Estado documentado: 20 de diciembre de 2026.
 
+La ruta Nomic local usa ahora preparación e índices persistentes, con diseño Docling opcional y tarjetas en orden del documento. Véase [Nomic local](nomic-local.md). Los diagramas generativos siguientes describen el recorrido GPT OSS conservado.
+
 [Abrir la explicación visual anterior: ventanas completas](como-se-seleccionan-los-extractos.html).
 
 El modelo decide qué pasajes responden a la pregunta. GoodPoint recupera sus

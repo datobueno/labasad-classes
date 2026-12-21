@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+import { mkdirSync, writeFileSync } from 'node:fs';
+const vite = await createServer({ server: { host: '127.0.0.1', port: 5193, strictPort: true }, cacheDir: '.validation/reading-cache' });
+const { readerPdf } = await vite.ssrLoadModule('/server/tests/reader-fixture.ts');
+const bytes = [...readerPdf()];
+const pages = [1, 2].map(page => ({ page, text: `Left column page ${page}. Alpha repeated passage.\nSecond line for selecting and asking questions.\nRight column page ${page}. Beta evidence.\nThe original PDF keeps its two columns.` }));
+pages[0].startOffset = 0; pages[1].startOffset = pages[0].text.length + 2;
+mkdirSync('.validation', {recursive:true});
+writeFileSync('.validation/reading-harness.html', `<html><body style="margin:0;height:100vh"><div id="root" style="height:100%"></div><script type="module">
+ import React from 'react';
+ import {createRoot} from 'react-dom/client';
+ import {ZoteroReaderHost} from '/src/ZoteroReaderHost.tsx';
+ import '/src/reader.css';
+ createRoot(document.getElementById('root')).render(React.createElement(ZoteroReaderHost,{documentId:'fixture',title:'Reading fixture',pages:${JSON.stringify(pages)},highlights:[],onSelection:()=>{},onSaved:()=>{},onAnnotationSelected:()=>{},onFallback:()=>{}}));
+ </script></body></html>`);
+await vite.listen();
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+try {
+ const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+ await page.route('**/favicon.ico', route=>route.fulfill({status:204}));
+ const errors = []; page.on('pageerror', e => errors.push(e.message));
+ page.on('response', r => { if(r.status()>=400) console.log('HTTP',r.status(),r.url()); });
+ page.on('console', m => { if (m.type() === 'error') console.log('browser:', m.text()); });
+ await page.goto('http://127.0.0.1:5193/zotero-reader.html');
+ await page.evaluate(({bytes, pages}) => {
+   document.body.innerHTML = '<iframe style="width:100%;height:850px;border:0" src="/zotero-reader.html?documentId=fixture&loadId=test"></iframe>';
+   window.packets = [];
+   window.addEventListener('message', e => {
+     const m = e.data; if (m.documentId !== 'fixture') return;
+     window.packets.push(m);
+     const send = (type, payload, requestId = 'test') => e.source.postMessage({channel:'goodpoint-zotero',version:1,documentId:'fixture',loadId:'test',requestId,type,payload}, location.origin);
+     if (m.type === 'boot') send('init', {buffer:new Uint8Array(bytes).buffer,pages,highlights:[],anchors:{fileDigest:'0'.repeat(64),annotations:[]},viewState:null,title:'Reading fixture'});
+     if (m.type === 'save') send('response', {value:{highlight:{id:'saved',selectedText:m.payload.body.selectedText,page:m.payload.body.page}}}, m.requestId);
+   });
+ }, {bytes,pages});
+ await page.waitForFunction(() => window.packets.some(m => m.type === 'readingMode' && !m.payload.loading), {timeout: 120000});
+ let state = await page.evaluate(() => window.packets.filter(m=>m.type==='readingMode').at(-1).payload);
+ assert.equal(state.enabled, true, JSON.stringify(state));
+ const wrapper = page.frameLocator('body > iframe');
+ const sdt = wrapper.frameLocator('#primary-view > iframe:visible');
+ await sdt.locator('body').getByText('Left column page 1.', {exact:false}).first().waitFor();
+ const entityStart = pages[0].text.indexOf('Alpha');
+ await page.evaluate(startOffset => document.querySelector('iframe').contentWindow.postMessage({channel:'goodpoint-zotero',version:1,documentId:'fixture',loadId:'test',requestId:'entity-location',type:'locate',payload:{startOffset,endOffset:startOffset+5,text:'Alpha'}},location.origin), entityStart);
+ await sdt.locator('svg path[opacity="50%"][d^="M "]').first().waitFor();
+ assert.equal(await page.evaluate(() => window.packets.some(m => m.type === 'locationUnavailable')), false);
+ assert.equal(await page.evaluate(() => window.packets.filter(m=>m.type==='readingMode').at(-1).payload.enabled), true);
+ console.log('PASS entity location highlights in reading mode without switching to PDF.');
+ await sdt.locator('body').getByText('Left column page 1.', {exact:false}).first().dblclick();
+ await page.waitForFunction(() => window.packets.some(m=>m.type==='selection' && m.payload));
+ const selection = await page.evaluate(() => window.packets.filter(m=>m.type==='selection' && m.payload).at(-1).payload);
+ assert.ok(selection.segments.length); assert.equal(selection.annotation.position.pageIndex,0);
+ const command = async name => page.evaluate(name => document.querySelector('iframe').contentWindow.postMessage({channel:'goodpoint-zotero',version:1,documentId:'fixture',loadId:'test',requestId:'command',type:name==='saveSelection' ? 'saveSelection' : 'command',payload:name},location.origin),name);
+ await command('saveSelection');
+ await page.waitForFunction(() => window.packets.some(m=>m.type==='saved'));
+ const write = (await page.evaluate(() => window.packets.find(m=>m.type==='save').payload)).body;
+ assert.equal(write.selectedText, pages.map(p=>p.text).join('\n\n').slice(write.startOffset,write.endOffset));
+ assert.ok(write.selectedText.length > 0);
+ await command('toggleReadingMode');
+ await page.waitForFunction(() => window.packets.filter(m=>m.type==='readingMode').at(-1)?.payload.enabled===false && !window.packets.filter(m=>m.type==='readingMode').at(-1)?.payload.loading);
+ await wrapper.frameLocator('#primary-view > iframe:visible').locator('.textLayer span').first().waitFor();
+ await command('toggleReadingMode');
+ await page.waitForFunction(() => window.packets.filter(m=>m.type==='readingMode').at(-1)?.payload.enabled===true && !window.packets.filter(m=>m.type==='readingMode').at(-1)?.payload.loading);
+ mkdirSync('.validation', {recursive:true});
+ await page.screenshot({path:'.validation/zotero-reading.png'});
+ assert.deepEqual(errors,[]);
+ await page.route('**/api/**', route => {
+   const headers = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'X-Local-Client,Content-Type'};
+   if(route.request().method()==='OPTIONS') return route.fulfill({status:204,headers});
+   if(route.request().url().endsWith('/file')) return route.fulfill({body:Buffer.from(bytes),contentType:'application/pdf',headers});
+   return route.fulfill({json:route.request().url().endsWith('/reader-annotations')?{fileDigest:'0'.repeat(64),annotations:[]}:[],headers});
+ });
+ await page.goto('http://127.0.0.1:5193/.validation/reading-harness.html');
+ const toggle = page.getByRole('button',{name:'Ver PDF original',exact:true});
+ await toggle.waitFor(); await toggle.click();
+ await page.getByRole('button',{name:'Volver al modo lectura',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Volver al modo lectura',exact:true}).click();
+ await toggle.waitFor();
+ for (const width of [1512,900,760,390]) {
+   await page.setViewportSize({width,height:900});
+   const box = await toggle.boundingBox(); assert.equal(box.width,32); assert.equal(box.height,32);
+   assert.ok(box.x>=0 && box.x+box.width<=width);
+ }
+ await page.screenshot({path:'.validation/zotero-reading-host.png'});
+ await page.route('**/zotero-engine/document-worker/worker.js', route=>route.abort());
+ await page.goto('http://127.0.0.1:5193/.validation/reading-harness.html');
+ await page.getByText('El modo lectura no está disponible para este PDF.',{exact:false}).waitFor();
+ assert.ok(await page.getByRole('button',{name:'Volver al modo lectura',exact:true}).isEnabled());
+ await page.frameLocator('.zotero-host > iframe').frameLocator('#primary-view > iframe:visible').locator('.textLayer span').first().waitFor();
+ assert.deepEqual(errors,[]);
+ console.log('PASS worker failure retains PDF and offers retry.');
+ console.log('PASS floating button toggles native modes, 32px geometry at 1512/900/760/390.');
+ console.log('PASS native SDT default, source-coordinate selection, save bridge and PDF/reading round trip without a database.');
+} finally { await browser.close(); await vite.close(); }

@@ -19,6 +19,26 @@ function uniqueMatch(haystack: string, needle: string) {
   if (index < 0 || haystack.indexOf(needle, index + 1) >= 0) throw Error('No se puede localizar esta selección de forma inequívoca. Selecciona un pasaje más amplio o usa la vista de texto.');
   return index;
 }
+// Match surrounding text as well as the word: short entity names often occur
+// several times on a page whose extracted text differs from PDF.js.
+function contextualMatch(target: string, source: string, start: number, length: number) {
+  const needle = source.slice(start, start + length);
+  if (!needle) return uniqueMatch(target, needle);
+  const first = target.indexOf(needle);
+  if (first < 0 || target.indexOf(needle, first + 1) < 0) return uniqueMatch(target, needle);
+  for (const radius of [16, 32, 64, 128]) {
+    const left = Math.max(0, start - radius), right = Math.min(source.length, start + length + radius);
+    const candidates = new Set<number>();
+    for (const [from, to] of [[left, right], [left, start + length], [start, right]]) {
+      const context = source.slice(from, to);
+      const index = target.indexOf(context);
+      if (index >= 0 && target.indexOf(context, index + 1) < 0) candidates.add(index + start - from);
+    }
+    if (candidates.size === 1) return [...candidates][0];
+    if (candidates.size > 1) break;
+  }
+  return uniqueMatch(target, needle);
+}
 function preserveBoundaryText(source: string, map: ReturnType<typeof normalizedMap>, index: number, length: number, start: number, end: number, target: string, targetStart: number, targetEnd: number) {
   const prefix = source.slice(start, map.starts[index]), suffix = source.slice(map.ends[index + length - 1], end);
   if (prefix && target.slice(Math.max(0, targetStart - prefix.length), targetStart) === prefix) targetStart -= prefix.length;
@@ -33,7 +53,7 @@ function segmentOffsets(segment: PdfSegment, page: Page) {
   const selected = normalizedMap(raw.slice(start, end)).value;
   if (!selected) throw Error('La selección no contiene texto extraíble.');
   const engineIndex = engine.starts.findIndex(offset => offset >= start);
-  const index = engine.value === canonical.value ? engineIndex : uniqueMatch(canonical.value, selected);
+  const index = engine.value === canonical.value ? engineIndex : contextualMatch(canonical.value, engine.value, engineIndex, selected.length);
   if (index < 0 || canonical.value.slice(index, index + selected.length) !== selected) throw Error('La selección PDF no coincide con el texto guardado.');
   // Do not split compatibility ligatures or surrogate pairs.
   if ((index > 0 && canonical.starts[index] === canonical.starts[index - 1]) || (index + selected.length < canonical.starts.length && canonical.ends[index + selected.length - 1] === canonical.ends[index + selected.length])) throw Error('Selecciona el carácter completo.');
@@ -66,7 +86,7 @@ export function engineRange(page: Page, chars: string[], startOffset: number, en
   const localStart = Math.max(0, startOffset - page.startOffset), localEnd = Math.min(page.text.length, endOffset - page.startOffset);
   const needle = normalizedMap(page.text.slice(localStart, localEnd)).value;
   const canonicalIndex = canonical.starts.findIndex(s => s >= localStart);
-  const index = canonical.value === engine.value ? canonicalIndex : uniqueMatch(engine.value, needle);
+  const index = canonical.value === engine.value ? canonicalIndex : contextualMatch(engine.value, canonical.value, canonicalIndex, needle.length);
   if (index < 0 || engine.value.slice(index, index + needle.length) !== needle) throw Error('No se pudo recuperar el ancla PDF.');
   const mapped = preserveBoundaryText(page.text, canonical, canonicalIndex, needle.length, localStart, localEnd, raw, engine.starts[index], engine.ends[index + needle.length - 1]);
   const utfStart = mapped.start, utfEnd = mapped.end;

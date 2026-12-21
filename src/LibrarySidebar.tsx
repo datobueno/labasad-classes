@@ -3,6 +3,7 @@ import { Button } from "./make/components/ui/button";
 import { demoLibrary, type LibraryEntry, type LibraryFolder, type LibrarySource } from "./library-demo";
 import { api, loadSource, type FolderRecord, type DocumentRecord } from "./api";
 import { importRemoteFiles, resolveUploadPath, type UploadPosition } from "./library-upload";
+import { useEntityStatuses, entityStateLabels } from './use-entity-statuses';
 import avatar from "./assets/sidebar/avatar.png";
 import starIcon from "./assets/sidebar/star.svg";
 import switchIcon from "./assets/sidebar/switch.svg";
@@ -27,6 +28,7 @@ type LibrarySidebarProps = {
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onSelectSource: (source: LibrarySource) => void;
+  onOpenEntities?: () => void;
   favoritesOpen?: boolean;
   onFavoritesChange: () => void;
 };
@@ -79,7 +81,7 @@ function mergeLibraryEntries(remote: LibraryEntry[], local: LibraryEntry[], fold
   ];
 }
 
-export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource, favoritesOpen, onFavoritesChange }: LibrarySidebarProps) {
+export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource, onOpenEntities, favoritesOpen, onFavoritesChange }: LibrarySidebarProps) {
   const [entries, setEntries] = useState<LibraryEntry[]>(demoLibrary);
   useEffect(() => {
     const controller = new AbortController();
@@ -149,6 +151,18 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource, fav
   const restoreFocus = useRef<"search" | "create" | null>(null);
   const searching = expanded && searchOpen;
   const filter = searching ? query.trim().toLocaleLowerCase() : "";
+  const visibleEntityDocuments: string[] = [];
+  function collectEntityDocuments(items: LibraryEntry[], parentMatches = false) {
+    if (!expanded) return;
+    for (const entry of items) {
+      if (!(parentMatches || matchesQuery(entry, filter))) continue;
+      if ('children' in entry) {
+        if (filter ? !closedSearchFolders.has(entry.id) : openFolders.has(entry.id)) collectEntityDocuments(entry.children, parentMatches || entry.name.toLocaleLowerCase().includes(filter));
+      } else if (entry.remote && entry.mimeType === 'application/pdf') visibleEntityDocuments.push(entry.id);
+    }
+  }
+  collectEntityDocuments(entries);
+  const entityStatuses = useEntityStatuses(visibleEntityDocuments);
   const savingFolder = folderSubmission === "saving";
   const duplicateFolder = folderSubmission === "duplicate";
   const folderSaveFailed = folderSubmission === "error";
@@ -451,7 +465,13 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource, fav
               aria-current={selected || undefined} title={entry.label}
               onClick={() => selectSource(entry, path)}>
               <span>{entry.label}</span>
-            </Button></div>
+            </Button>
+              {expanded && entityStatuses[entry.id] && <button type="button" className="library-entity-status"
+                aria-label={`${entityStateLabels[entityStatuses[entry.id].state]}: ${entry.label}`}
+                onClick={() => { void selectSource(entry, path); onOpenEntities?.(); }}>
+                {entityStateLabels[entityStatuses[entry.id].state]}{entityStatuses[entry.id].mock ? ' · demo' : ''}
+              </button>}
+            </div>
           </li>
         );
       }
@@ -521,6 +541,12 @@ export function LibrarySidebar({ expanded, onExpandedChange, onSelectSource, fav
   const rows = renderEntries(entries);
   return (
     <aside id="reader-sidebar" className="library-sidebar" data-expanded={expanded} aria-label="Biblioteca"
+      onPointerEnter={event => {
+        if (event.pointerType === "mouse") onExpandedChange(true);
+      }}
+      onPointerLeave={event => {
+        if (event.pointerType === "mouse") onExpandedChange(false);
+      }}
       onDragLeave={event => {
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
         setDropTarget(null);

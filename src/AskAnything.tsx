@@ -4,7 +4,7 @@ import { api, type MessageRecord, type WebSourceRecord, type ResearchTrackingRec
 import { ReaderComposer } from "./ReaderComposer";
 import { Button } from "./make/components/ui/button";
 import { ConversationView } from "./ConversationView";
-import { documentSearchResults, uniqueDocumentPassages } from "./document-search-results";
+import { documentSearchResults, uniqueDocumentPassages, documentPassageKey } from "./document-search-results";
 
 type AskAnythingProps = {
   documentId: string | null;
@@ -34,6 +34,7 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState("");
+  const [localDocumentSearch, setLocalDocumentSearch] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [historyLoading, setHistoryLoading] = useState(true);
   const active = useRef<AbortController | null>(null);
@@ -46,16 +47,17 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
     resolvedDocumentId.current = activeDocumentId;
     const [list, health] = await Promise.all([
       activeDocumentId ? api<{ id: string }[]>(`/documents/${activeDocumentId}/conversations`, "GET", undefined, signal) : Promise.resolve([]),
-      api<{ mode: string }>("/health", "GET", undefined, signal),
+      api<{ mode: string; localDocumentSearch?: boolean }>("/health", "GET", undefined, signal),
     ]);
     const id = list[0]?.id ?? null;
     const history = id ? await api<MessageRecord[]>(`/conversations/${id}/messages`, "GET", undefined, signal) : [];
     signal.throwIfAborted();
     setConversations(list);
     setMode(health.mode);
+    setLocalDocumentSearch(health.localDocumentSearch === true);
     setConversationId(id);
     setMessages(history);
-    return { mode: health.mode, conversationId: id };
+    return { mode: health.mode, conversationId: id, localDocumentSearch: health.localDocumentSearch === true };
   }
 
   useEffect(() => {
@@ -87,6 +89,7 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
     setHistoryLoading(true);
     const controller = new AbortController();
     setMode("");
+    setLocalDocumentSearch(false);
     loadConversation(controller.signal)
       .catch(error => { if (!controller.signal.aborted) setError(String(error)); })
       .finally(() => { if (!controller.signal.aborted) setHistoryLoading(false); });
@@ -146,8 +149,9 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
     setPending(true);
     setError("");
     try {
-      const session = mode ? { mode, conversationId } : await loadConversation(controller.signal);
-      if (session.mode === "live" && !allowExternal) {
+      const session = mode ? { mode, conversationId, localDocumentSearch } : await loadConversation(controller.signal);
+      // The server decides the actual route; external calls still require explicit consent.
+      if (session.mode === "live" && !allowExternal && !session.localDocumentSearch) {
         setError("Autoriza el uso del modelo y vuelve a enviar tu pregunta.");
         return;
       }
@@ -191,12 +195,16 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
         if (reviews.some(review => review.id === message.research?.id && review.progress?.documentReview)) return [];
         return documentSearchResults(message.content)?.passages ?? [];
       }) : []),
-    ].map(passage => ({ ...passage, id: `passage-${passage.startOffset}-${passage.endOffset}` }));
+    ].map(passage => ({ ...passage, id: passage.id.startsWith("nomic:") ? passage.id : `passage-${documentPassageKey(passage)}` }));
     // Append only: history refresh and the final POST response must not reorder cards already being read.
     setDocumentPassages(previous => {
       const next = uniqueDocumentPassages([...previous, ...candidates]);
+      // Nomic cards follow the source, including across saved searches. GPT OSS retains arrival order.
+      const orderedLocal = next.filter(passage => passage.id.startsWith("nomic:")).sort((a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset);
+      let localIndex = 0;
+      const ordered = next.map(passage => passage.id.startsWith("nomic:") ? orderedLocal[localIndex++] : passage);
       const metadata = new Map(candidates.filter(passage => "parts" in passage).map(passage => [passage.id, passage]));
-      return next.map(passage => metadata.has(passage.id) ? { ...passage, ...metadata.get(passage.id) } : passage);
+      return ordered.map(passage => metadata.has(passage.id) ? { ...passage, ...metadata.get(passage.id) } : passage);
     });
   }, [messages, reviews, trackingLoaded]);
 
@@ -230,26 +238,30 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
   ];
 
   return <ConversationView results={results} pending={pending}>
+      {reviews.some(review => review.progress?.documentReview?.key.startsWith("nomic:")) && <p className="search-result-location">Pasajes relacionados · citas literales sin validación adicional de respuesta</p>}
       <div className="ask-anything">
         <label className="ask-conversation-select">Conversación<select disabled={pending || historyLoading} value={conversationId ?? ""} onChange={event => void changeConversation(event.target.value || null)}>
           <option value="">Nueva conversación</option>
           {conversations.map((conversation, index) => <option key={conversation.id} value={conversation.id}>Conversación {conversations.length - index}</option>)}
         </select></label>
         {mode === "mock" && <p role="status">Modo de prueba: sin consultas externas.</p>}
-        {reviews.filter(review => review.progress?.documentReview).map(review => {
+        {reviews.slice(-1).filter(review => review.progress?.documentReview
+          && (!localDocumentSearch || review.progress.documentReview.key.startsWith("nomic:"))).map(review => {
           const detail = review.progress!.documentReview!;
+          const semantic = detail.key.startsWith("nomic:");
           const latest = [...reviews].reverse().find(other => other.progress?.documentReview?.key === detail.key)?.id === review.id;
           const resumable = latest && review.status === "failed" && detail.version === 4 && detail.request && detail.blocks?.some(block => block.state !== "completed")
             && review.error !== "INCOMPLETE_DOCUMENT_IDEA" && review.error !== "REVIEW_CHANGED";
           return <div key={review.id}>
-            <p role="status">{review.status === "pending" ? `Revisando documento${review.progress!.totalBatches ? ` · ${review.progress!.completedBatches}/${review.progress!.totalBatches} bloques` : ""}`
-              : review.status === "completed" ? "Revisión completa" : "Revisión incompleta · Resultados parciales"}</p>
-            {detail.pageCoverage && <p className="search-result-location">{(["completed", "partial", "pending"] as const).map(state => {
+            <p role="status">{review.status === "pending" ? `${semantic ? "Buscando extractos" : "Revisando documento"}${review.progress!.totalBatches ? ` · ${review.progress!.completedBatches}/${review.progress!.totalBatches} bloques` : ""}`
+              : review.status === "completed" ? (semantic ? "Búsqueda completada" : "Revisión completa")
+                : semantic ? "Búsqueda interrumpida · Resultados parciales" : "Revisión incompleta · Resultados parciales"}</p>
+            {!semantic && detail.pageCoverage && <p className="search-result-location">{(["completed", "partial", "pending"] as const).map(state => {
               const pages = detail.pageCoverage!.filter(page => page.state === state).map(page => page.page);
               return pages.length ? `${state === "completed" ? "Páginas revisadas" : state === "partial" ? "Páginas parcialmente revisadas" : "Páginas pendientes"}: ${pages.join(", ")}` : "";
             }).filter(Boolean).join(" · ")}</p>}
             {review.error === "INCOMPLETE_DOCUMENT_IDEA" && <p role="status">Falta contexto para completar una explicación. Las tarjetas confirmadas se conservan.</p>}
-            {resumable && <Button type="button" variant="ghost" disabled={pending || historyLoading || !online || (mode === "live" && !allowExternal)}
+            {resumable && !localDocumentSearch && <Button type="button" variant="ghost" disabled={pending || historyLoading || !online || (mode === "live" && !allowExternal)}
               onClick={() => void submit(detail.request!.question, review)}>Continuar revisión</Button>}
           </div>;
         })}
@@ -263,8 +275,8 @@ export function AskAnything({ documentId, restoreDocument, prepareDocument, valu
         {selectedText && <div className="ask-context">Selección: {selectedText.slice(0, 150)} <Button type="button" variant="ghost" onClick={clearSelection}>Quitar</Button></div>}
         {highlightIds.length > 0 && <p>{highlightIds.length} subrayados como contexto.</p>}
         <div className="ask-permissions">
-          {mode === "live" && <label><input type="checkbox" disabled={pending} checked={allowExternal} onChange={event => { setAllowExternal(event.target.checked); if (!event.target.checked) setAllowWeb(false); }} /><span>Autorizar el uso del modelo configurado: procesamiento local con Ollama o envío de la pregunta y los pasajes del documento a GroqCloud.</span></label>}
-          <label><input type="checkbox" checked={allowWeb} disabled={pending || (mode !== "mock" && !allowExternal)} onChange={event => setAllowWeb(event.target.checked)} /><span>Permitir búsquedas públicas generadas en Firecrawl.</span></label>
+          {mode === "live" && (!localDocumentSearch || allowWeb) && <label><input type="checkbox" disabled={pending} checked={allowExternal} onChange={event => { setAllowExternal(event.target.checked); if (!event.target.checked) setAllowWeb(false); }} /><span>Autorizar el uso del modelo configurado: procesamiento local con Ollama o envío de la pregunta y los pasajes del documento a GroqCloud.</span></label>}
+          <label><input type="checkbox" checked={allowWeb} disabled={pending || (mode !== "mock" && !allowExternal && !localDocumentSearch)} onChange={event => setAllowWeb(event.target.checked)} /><span>Permitir búsquedas públicas generadas en Firecrawl.</span></label>
         </div>
         {pending && <Button type="button" variant="ghost" onClick={() => active.current?.abort()}>Cancelar</Button>}
         {!online && <p role="status">Sin conexión. El borrador se conserva.</p>}

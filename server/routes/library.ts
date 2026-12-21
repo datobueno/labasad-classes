@@ -4,7 +4,8 @@ import { eq, and, isNull, sql, asc } from "drizzle-orm";
 import multer from "multer";
 import { z } from "zod";
 import type { Store } from "../db/index.js";
-import { folders, documents } from "../db/schema.js";
+import { folders, documents, entityRuns, entityBlocks } from "../db/schema.js";
+import { newEntityJob } from '../services/entities-queue.js';
 import { storage, MAX_FILE_SIZE } from "../services/storage.js";
 import { parseDocument } from "../services/document-parser.js";
 import { missing, invalid, conflict } from "../middleware/errors.js";
@@ -20,7 +21,7 @@ function metadata(d: typeof documents.$inferSelect) {
     const { filePath, extractedText, pages, ...rest } = d;
     return { ...rest, pageCount: pages.length };
 }
-export function libraryRoutes(db: Store, dataDir: string) {
+export function libraryRoutes(db: Store, dataDir: string, prepareDocument?: (document: typeof documents.$inferSelect) => void, entities?: { mock: boolean }) {
     const r = Router(), files = storage(dataDir);
     const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_SIZE, files: 1, fields: 4, fieldSize: 2048, parts: 5 } });
     async function folder(id: string) { const f = (await db.select().from(folders).where(eq(folders.id, id)).limit(1))[0]; if (!f)
@@ -82,7 +83,13 @@ export function libraryRoutes(db: Store, dataDir: string) {
                     const next = index >= position ? index + 1 : index;
                     if (sibling.position !== next) await tx.update(documents).set({ position: next }).where(eq(documents.id, sibling.id));
                 }
-                return (await tx.insert(documents).values({ ...d, position }).returning())[0];
+                const inserted = (await tx.insert(documents).values({ ...d, position }).returning())[0];
+                const job = entities ? newEntityJob(inserted, entities.mock) : null;
+                if (job) {
+                    await tx.insert(entityRuns).values(job.run);
+                    if (job.blocks.length) await tx.insert(entityBlocks).values(job.blocks);
+                }
+                return inserted;
             });
         }
         catch (e) {
@@ -90,6 +97,7 @@ export function libraryRoutes(db: Store, dataDir: string) {
             throw e;
         }
         res.status(201).json(metadata(inserted!));
+        prepareDocument?.(inserted!);
     });
     r.get("/documents/:id", async (req, res) => res.json(metadata((await getDocument(db, req.params.id)))));
     r.get("/documents/:id/content", async (req, res) => { const d = (await getDocument(db, req.params.id)); res.json({ text: d.extractedText, pages: d.pages, extractionStatus: d.extractionStatus }); });

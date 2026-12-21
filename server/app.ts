@@ -10,7 +10,14 @@ import { researchRoutes } from "./routes/research.js";
 import { errorHandler, ApiError } from "./middleware/errors.js";
 import { makeProvider, type Provider, type ModelConfig } from "./services/providers.js";
 import { reconcileResearch } from "./services/research-progress-store.js";
+import { makeDoclingLayout } from "./services/nomic-docling.js";
+import { makeNomicIndexStore } from "./services/nomic-index-store.js";
+import type { documents } from "./db/schema.js";
 import { heartbeatIntervalMs } from "./services/research-progress.js";
+import { sql } from 'drizzle-orm';
+import { entityRoutes } from './routes/entities.js';
+import { makeEntityQueue } from './services/entities-queue.js';
+import { makeEntityNer, type EntityNer } from './services/entities-python.js';
 export async function createApp(config: ModelConfig & {
     dataDir: string;
     databaseUrl?: string;
@@ -19,6 +26,7 @@ export async function createApp(config: ModelConfig & {
     groqKey?: string;
     firecrawlKey?: string;
     provider?: Provider;
+    entityNer?: EntityNer;
 }) {
     const { db, close } = (await openDatabase(config.dataDir, config.databaseUrl));
     try { await reconcileResearch(db); }
@@ -33,7 +41,19 @@ export async function createApp(config: ModelConfig & {
         }).finally(() => { sweeping = false; });
     }, heartbeatIntervalMs);
     sweep.unref();
-    const provider = config.provider ?? makeProvider(config);
+    const docling = !config.provider && config.mode === "live" && config.documentSearch === "nomic" && process.env.NOMIC_DOCLING_ARTIFACTS
+        ? makeDoclingLayout(process.env.NOMIC_DOCLING_PYTHON ?? "python3", process.env.NOMIC_DOCLING_ARTIFACTS) : undefined;
+    const provider = config.provider ?? makeProvider(config, makeNomicIndexStore(db, config.dataDir, docling));
+    const entitiesAvailable = (await db.execute(sql`SELECT name FROM _goodpoint_migrations WHERE name='0007_entities.sql'`)).length > 0;
+    const entityQueue = entitiesAvailable ? makeEntityQueue(db, config.entityNer ?? makeEntityNer(provider.mock), provider.mock) : null;
+    const preparing = new Set<Promise<void>>(), preparationController = new AbortController();
+    const prepareDocument = !config.provider && provider.documentSearch ? (document: typeof documents.$inferSelect) => {
+        const signal = AbortSignal.any([preparationController.signal, AbortSignal.timeout(660000)]);
+        const task = provider.documentSearch!.prepare(document, document.id, signal).then(() => {}).catch(() => {
+            if (!preparationController.signal.aborted) console.warn("Local document indexing pending or failed; retry on search", { documentId: document.id });
+        }).finally(() => preparing.delete(task));
+        preparing.add(task);
+    } : undefined;
     const app = express();
     app.disable("x-powered-by");
     app.use(helmet({ crossOriginResourcePolicy: { policy: "same-site" } }));
@@ -59,12 +79,15 @@ export async function createApp(config: ModelConfig & {
     app.use("/api", rateLimit({ windowMs: 60000, limit: 1200, standardHeaders: "draft-8", legacyHeaders: false }));
     app.use("/api/research", rateLimit({ windowMs: 60000, limit: 6, standardHeaders: "draft-8", legacyHeaders: false,
         skip: req => req.method !== "POST" }));
-    app.get("/api/health", (_, res) => res.json({ status: "ok", mode: provider.mock ? "mock" : "live" }));
-    app.use("/api", libraryRoutes(db, config.dataDir), annotationRoutes(db), readerAnnotationRoutes(db, config.dataDir), researchRoutes(db, provider));
+    app.get("/api/health", (_, res) => res.set("Cache-Control", "no-store").json({ status: "ok", mode: provider.mock ? "mock" : "live", localDocumentSearch: !provider.mock && !!provider.documentSearch }));
+    app.use("/api", libraryRoutes(db, config.dataDir, prepareDocument, entitiesAvailable ? { mock: provider.mock } : undefined), annotationRoutes(db), readerAnnotationRoutes(db, config.dataDir), researchRoutes(db, provider), entityRoutes(db, entitiesAvailable));
     app.use((_, res) => res.status(404).json({ error: { code: "NOT_FOUND", message: "Endpoint not found" } }));
     app.use(errorHandler);
     return { app, db, async close() {
         clearInterval(sweep);
+        await entityQueue?.close();
+        preparationController.abort();
+        await Promise.allSettled([...preparing]);
         await maintenance;
         await close();
     } };

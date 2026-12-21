@@ -14,7 +14,8 @@ if (!["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname) || origin.ori
 const dataDir = env.DATA_DIR ? resolve(env.DATA_DIR) : fileURLToPath(new URL("../data/", import.meta.url));
 const observability = initializeObservability();
 const modelProvider = z.enum(["groq", "ollama"]).default("groq").parse(process.env.RESEARCH_MODEL_PROVIDER);
-const { app, close, db } = (await createApp({ databaseUrl: env.DATABASE_URL, dataDir, origin: frontendOrigin, mode: env.RESEARCH_MODE, modelProvider, ollamaBaseUrl: process.env.OLLAMA_BASE_URL, groqKey: env.GROQ_API_KEY, firecrawlKey: env.FIRECRAWL_API_KEY }));
+const documentSearch = z.enum(["nomic", "gpt-oss"]).default("nomic").parse(process.env.RESEARCH_DOCUMENT_SEARCH);
+const { app, close, db } = (await createApp({ databaseUrl: env.DATABASE_URL, dataDir, origin: frontendOrigin, mode: env.RESEARCH_MODE, modelProvider, documentSearch, ollamaBaseUrl: process.env.OLLAMA_BASE_URL, groqKey: env.GROQ_API_KEY, firecrawlKey: env.FIRECRAWL_API_KEY }));
 (await seedWalkthrough(db, dataDir));
 const server = app.listen(env.PORT, "127.0.0.1", () => console.log("LABASAD API: http://127.0.0.1:" + env.PORT + " (" + env.RESEARCH_MODE + ") · Modelo: " + modelProvider + " · Frontend: " + frontendOrigin));
 for (const event of ["SIGINT", "SIGTERM"] as const)

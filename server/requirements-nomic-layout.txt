@@ -1,0 +1,2 @@
+# Optional offline layout preparation; install only with explicit authorization.
+docling==2.159.1

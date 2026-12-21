@@ -44,3 +44,41 @@ export const websource = pgTable("websource",{
   siteName:text("site_name"), explanation:text("explanation"), author:text("author"),
   id:id(), researchId:text("research_id").notNull().references(()=>research.id,{onDelete:"cascade"}), title:text("title").notNull(), url:text("url").notNull(), excerpt:text("excerpt").notNull(), position:integer("position").notNull().default(0), retrievedAt:text("retrieved_at").notNull()
 },t=>[uniqueIndex("websource_research_url").on(t.researchId,t.url)]);
+
+// Persistent semantic vectors and lexical postings share a versioned preparation.
+export const nomicIndexes = pgTable("nomic_indexes", {
+  key: text("key").primaryKey(),
+  documentId: text("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  model: text("model").notNull(),
+  snapshot: jsonb("snapshot").$type<import('../services/nomic-index-store.js').IndexSnapshot>().notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, t => [index("nomic_indexes_document").on(t.documentId)]);
+
+export const nomicPreparations = pgTable("nomic_preparations", {
+  key: text("key").primaryKey(),
+  documentId: text("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+  chunks: jsonb("chunks").$type<import('../services/nomic-preparation.js').PreparedChunk[]>().notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, t => [index("nomic_preparations_document").on(t.documentId)]);
+
+export const entityRuns = pgTable('entity_runs', {
+  id: id(), documentId: text('document_id').notNull().unique().references(() => documents.id, { onDelete: 'cascade' }),
+  analysisKey: text('analysis_key').notNull(), state: text('state').notNull(), mock: boolean('mock').notNull(),
+  language: text('language'), model: text('model'), modelVersion: text('model_version'),
+  totalChars: integer('total_chars').notNull(), completedChars: integer('completed_chars').notNull().default(0),
+  missingPages: jsonb('missing_pages').$type<number[]>().notNull(), attempts: integer('attempts').notNull().default(0),
+  token: text('token'), leaseUntil: text('lease_until'), nextAttemptAt: text('next_attempt_at').notNull(),
+  reason: text('reason'), ...dates(),
+});
+export const entityBlocks = pgTable('entity_blocks', {
+  id: id(), runId: text('run_id').notNull().references(() => entityRuns.id, { onDelete: 'cascade' }),
+  startOffset: integer('start_offset').notNull(), endOffset: integer('end_offset').notNull(),
+  contextStart: integer('context_start').notNull(), contextEnd: integer('context_end').notNull(),
+  completed: boolean('completed').notNull().default(false),
+}, t => [uniqueIndex('entity_block_range').on(t.runId, t.startOffset)]);
+export const entityMentions = pgTable('entity_mentions', {
+  id: id(), runId: text('run_id').notNull().references(() => entityRuns.id, { onDelete: 'cascade' }),
+  entityId: text('entity_id').notNull(), text: text('text').notNull(), label: text('label').notNull(), category: text('category').notNull(),
+  startOffset: integer('start_offset').notNull(), endOffset: integer('end_offset').notNull(),
+  page: integer('page').notNull(), endPage: integer('end_page').notNull(),
+}, t => [uniqueIndex('entity_mention_range').on(t.runId, t.startOffset, t.endOffset, t.label), index('entity_mention_group').on(t.runId, t.entityId, t.startOffset)]);

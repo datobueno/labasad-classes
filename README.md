@@ -14,7 +14,7 @@ históricas no sustituyen una comprobación del entorno en ejecución.
 | API | Node.js >=22.13, Express 5.1.0, TypeScript 5.9.3 y tsx; Zod, Multer, Helmet, CORS y límites de peticiones. |
 | Persistencia | PostgreSQL con Drizzle ORM 0.44.7 y postgres.js 3.4.8. Conexión Supabase documentada; `DATABASE_URL` obligatorio, sin fallback a SQLite. |
 | Archivos y extracción | Originales en `DATA_DIR/uploads` (`data/uploads` por defecto); pdfjs-dist 4.10.38 para extraer PDF y decodificación UTF-8 para TXT/MD. Sin OCR, DOCX ni XLSX. |
-| Investigación | GroqCloud (`openai/gpt-oss-20b`), Firecrawl, prompts Markdown, orquestación propia y cola de llamadas. Modo mock por defecto; sin embeddings ni base vectorial. |
+| Investigación | Búsqueda documental local con Nomic v1.5/Ollama; GPT OSS en Groq u Ollama y Firecrawl para investigación externa. Modo mock por defecto; preparación e índices Nomic persistentes en PostgreSQL, sin extensión vectorial. |
 | Observabilidad | Langfuse/OpenTelemetry opcionales en el backend. |
 | Verificación | Vitest 3.2.4, Supertest 7.1.4, PostgreSQL local aislado y scripts Playwright. SQLite/better-sqlite3 solo para importación y compatibilidad histórica. |
 | Dependencias | npm con `package-lock.json` en raíz y `server/`. No hay backend FastAPI/Python, flujo Yarn ni Storybook configurados. |
@@ -60,11 +60,11 @@ no despliega Express ni PostgreSQL y el backend actual está limitado a loopback
 
 ## Buscar citas dentro del documento
 
-Ask reconoce preguntas de localización como «¿En qué partes habla de memoria en este documento?», «Dónde se menciona ELIZA» o «Busca extractos sobre agencia». No requiere seleccionar texto ni activar búsquedas web. En modo live requiere el consentimiento para enviar contexto a GroqCloud; esta ruta no llama a Firecrawl, incluso con el permiso web activado.
+En modo live, la búsqueda documental usa por defecto `nomic-embed-text:v1.5` en Ollama local. Enviar una pregunta inicia la búsqueda sin pedir autorización de modelo. Se mantienen el compositor, las tarjetas, el historial, la navegación al documento y la cancelación. No hace falta seleccionar texto ni habilitar web. Las peticiones explícitas de extractos buscan en todo el documento incluso si el permiso web está activo; las preguntas contextuales con selección conservan su alcance.
 
-Los prompts versionados `server/prompts/document-query.md` y `server/prompts/document-extraction.md` generan hasta ocho términos/sinónimos y seleccionan hasta ocho citas por bloque. El backend busca coincidencias en el texto extraído y revisa pasajes del documento en lotes, conservando sus offsets. Las citas se copian del original y se deduplican; IDs o citas no válidos se rechazan con `INVALID_DOCUMENT_QUOTE`. Las coincidencias literales se conservan además de las selecciones temáticas. La revisión usa hasta dos trabajadores y una cola compartida que regula capacidad y cuota, respetando cancelación y timeout. Dividir peticiones no elimina los límites del proveedor. Las ubicaciones se calculan a partir del documento, sin confiar en el modelo. Revisar el texto no garantiza recuperar todas las citas pertinentes.
+El backend prepara bloques y frases sin sustituir el texto guardado y combina búsqueda semántica con un índice léxico local. Recupera hasta ocho pasajes relacionados y conserva páginas, partes y offsets originales. La relevancia selecciona candidatos; las tarjetas aparecen en orden de aparición. Preparación, índices y búsquedas completas compatibles se reutilizan tras reiniciar. La migración `0006_nomic_indexes.sql` añade únicamente tablas derivadas; no se aplica al arrancar. Docling puede interpretar el diseño PDF con modelos locales, mediante configuración explícita, sin usar su texto para las citas. No se incorpora reranking. Preparación, instalación opcional, límites y verificación: [Nomic local](docs/nomic-local.md).
 
-Las citas se muestran en la respuesta y se conservan en el historial; `queries` y `websources` quedan vacíos, reservados al flujo web existente. No cambian endpoints ni esquemas. La respuesta indica cuántos pasajes candidatos se encontraron y cuántos revisó GPT OSS. Combina coincidencias de términos y sinónimos con revisión temática por bloques, sin embeddings; no garantiza todas las menciones pertinentes. Las páginas y la literalidad corresponden al texto extraído; errores de OCR o extracción pueden diferir del original visual. La detección automática cubre solicitudes explícitas de localización en español e inglés; otras formulaciones siguen el flujo de investigación habitual. El modo mock explica que esta función requiere live y no simula citas de GPT OSS.
+Las citas usan el mismo formato y contrato de `/api/research`, con `queries` y `websources` vacíos. `/api/health` añade `localDocumentSearch` para que el frontend omita el consentimiento solo cuando el servidor dispone de este motor. La API sigue exigiendo consentimiento si el recorrido real usa investigación externa. No hay fallback automático a Groq. El modo mock sigue sin llamar a modelos. `RESEARCH_DOCUMENT_SEARCH=gpt-oss` conserva el recorrido anterior y sus permisos. Preparación y pruebas: [Nomic local](docs/nomic-local.md).
 
 ## Conexión de Ask con el backend
 
@@ -147,7 +147,7 @@ Todas las mutaciones requieren X-Local-Client: labasad. El header es protección
 
 Cada fuente de `/api/research` y del historial conserva `title`, `url`, `excerpt`, `siteName`, `explanation` y `author`. `siteName` utiliza el nombre publicado o el dominio; `explanation` se genera a partir de la evidencia recuperada; `author` procede de metadatos y es `null` si no consta. La tabla PostgreSQL `websource` incluye estos campos desde `0001_initial.sql`; `0003_source_card_details.sql` pertenece a las migraciones SQLite históricas. Los datos se guardan y recuperan al recargar la conversación.
 
-Al borrar un documento se eliminan sus anotaciones, preguntas, conversaciones y fuentes por cascada; el original se mueve temporalmente antes del borrado. El arranque PostgreSQL comprueba originales ausentes y los notifica en el log; no ejecuta la recuperación de `.deleting` ni el traslado de huérfanos que conserva el módulo SQLite histórico. Los PDFs escaneados sin texto conservan el original, pero no hay OCR. El PDF original se renderiza con Zotero; la vista HTML usa texto extraído por página.
+Al borrar un documento se eliminan sus anotaciones, preguntas, conversaciones y fuentes por cascada; el original se mueve temporalmente antes del borrado. El arranque PostgreSQL comprueba originales ausentes y los notifica en el log; no ejecuta la recuperación de `.deleting` ni el traslado de huérfanos que conserva el módulo SQLite histórico. Los PDFs escaneados sin texto conservan el original, pero no hay OCR. Los PDFs se abren en el modo lectura nativo de Zotero; el botón flotante permite ver el PDF original. La vista HTML conserva el texto extraído por página como recuperación.
 
 ### Verificación
 
@@ -192,6 +192,9 @@ Registro histórico de la implementación inicial de investigación: se document
 ### GPT-OSS local para desarrollo
 
 El motor se selecciona con `RESEARCH_MODEL_PROVIDER=ollama` o `groq` (predeterminado).
+Esta opción selecciona el generador para investigación externa. La búsqueda documental
+usa Nomic local por defecto; añadir `RESEARCH_DOCUMENT_SEARCH=gpt-oss` para evaluar
+la selección de extractos con GPT OSS y los permisos anteriores.
 Groq recibe el esquema JSON de cada tarea como salida estructurada estricta.
 Como ese modo no admite streaming, los extractos se publican al completarse cada
 bloque del documento, manteniendo el progreso entre bloques.

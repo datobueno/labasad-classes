@@ -1,6 +1,6 @@
 # Viewer PDF de GoodPoint
 
-Implementación del plan Viewer `271:4110` de Figma. Los PDFs importados se abren con Zotero Reader, manteniendo el shell, el composer, las preguntas, los favoritos y la exportación de GoodPoint. TXT/MD/demo conservan el lector HTML. El menú de la fuente permite alternar entre PDF y texto y acceder a navegación, zoom y búsqueda.
+Implementación del plan Viewer `271:4110` de Figma. Los PDFs importados se abren por defecto en el modo lectura nativo de Zotero Reader, manteniendo el shell, el composer, las preguntas, los favoritos y la exportación de GoodPoint. TXT/MD/demo conservan el lector HTML. Un botón flotante de 32 px permite alternar entre modo lectura (icono de libro) y PDF original (icono de documento). El menú de la fuente conserva el texto extraído como recuperación y los controles de navegación, zoom y búsqueda.
 
 ## Preparación
 
@@ -75,6 +75,16 @@ npm run verify:zotero:browser
 
 El fixture crea PDFs de dos columnas, sin texto y un artículo real a partir del ejemplo del repositorio. El runner comprueba selección por ratón, foco del composer, offsets exactos, guardado/recarga, navegación a página dos, recuperación de highlights antiguos, investigación, fallo/reintento, interoperabilidad con PATCH, edición/borrado nativos y anchos 1512/900/760/390 sin desbordamiento ni excepciones del navegador. Las capturas se escriben en `.validation/`.
 
-El build upstream produce aproximadamente 3,59 MiB de JS principal y un chunk adicional de 816 KiB, además de PDF.js y recursos. Se carga solo al abrir un PDF. No se han certificado un presupuesto de memoria/latencia con documentos grandes, accesibilidad con lector de pantalla, todos los PDFs protegidos/corruptos ni selección de más de dos páginas. Lectura refluida con SDT, EPUB, TTS, OCR, sincronización Zotero y edición/exportación del binario PDF quedan fuera de esta entrega.
+El build upstream produce aproximadamente 3,59 MiB de JS principal y un chunk adicional de 816 KiB, además de PDF.js y recursos. Se carga solo al abrir un PDF. No se han certificado un presupuesto de memoria/latencia con documentos grandes, accesibilidad con lector de pantalla, todos los PDFs protegidos/corruptos ni selección de más de dos páginas. EPUB, TTS, OCR, sincronización Zotero y edición/exportación del binario PDF quedan fuera de esta entrega.
 
 Verificación realizada el 19 de diciembre de 2026: 117 pruebas del servidor aprobadas, comprobación TypeScript del servidor y de los módulos nuevos del viewer, verificaciones existentes de lector/exportación y nuevo mapeo textual. El flujo de Chrome pasó tanto sobre Vite dev como sobre el build servido con `vite preview`, incluidos los callbacks nativos de color/borrado. Las migraciones se probaron en esquemas locales aislados. Los avisos de tamaño de Webpack y las directivas `use client` de Radix no impidieron construir.
+
+## Modo lectura nativo (21 de diciembre de 2026)
+
+El build prepara también `zotero/document-worker` fijado a `ce942b01a54c0dedc343799a0f1f1221f01cbb74`, con sus submódulos, fuentes, modelos ONNX, WASM y licencia. Requiere instalar sus dependencias la primera vez. Se verifica la igualdad de versiones SDT con el reader. Los recursos se sirven bajo `zotero-engine/document-worker/`, también en el artefacto con base relativa.
+
+La preparación SDT ocurre localmente en un Web Worker, sin proveedores ni endpoints nuevos. Se reutiliza el paquete en memoria durante la vida del iframe. El identificador fuente del paquete usa los primeros 128 bits del digest SHA-256 del original para cumplir el formato SDT; los endpoints de anotaciones conservan el digest completo. El worker se termina al completar, fallar o abandonar el iframe; hay un límite de preparación de 120 segundos.
+
+El modo lector conserva el PDF base para obtener caracteres y geometría. La selección de la vista SDT se convierte a coordenadas PDF y después a offsets canónicos con las mismas comprobaciones existentes. Si no puede vincularse con certeza, no se guarda. Identidad, favoritos, preguntas y contratos de persistencia permanecen iguales. La posición al regresar al PDF se recupera por página. Un fallo de preparación mantiene el PDF y permite reintentar mediante el botón de lectura o usar texto extraído.
+
+Verificación aislada: `node scripts/verify-zotero-reading.mjs` inicia Vite en 5193 y Chrome headless, usa un PDF sintético y respuestas de persistencia simuladas; no necesita base de datos. Comprueba modo inicial SDT, selección en coordenadas PDF, mensajes de guardado, alternancia y geometría del botón en 1512/900/760/390 px. No sustituye a la prueba de persistencia real con PostgreSQL descrita arriba. Capturas en `.validation/zotero-reading*.png`.

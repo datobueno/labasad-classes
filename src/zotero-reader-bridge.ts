@@ -1,6 +1,7 @@
 import type { HighlightRecord, Page } from './api';
 
 export type PdfPosition = { pageIndex: number; rects: number[][]; nextPageRects?: number[][] };
+export type ReaderLocation = { startOffset: number; endOffset: number; text: string };
 export type ReaderAnchor = { highlightId: string; documentId: string; annotationId: string; version: 1; fileDigest: string; position: PdfPosition; sortIndex: string };
 export type ReaderAnchorList = { fileDigest: string; annotations: ReaderAnchor[] };
 export type PdfAnnotation = { id?: string; type: string; text: string; comment?: string; color: string; position: PdfPosition; sortIndex: string; pageLabel?: string };

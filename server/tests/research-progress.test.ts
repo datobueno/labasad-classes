@@ -1,10 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { heartbeatIntervalMs, heartbeatStaleMs, initialProgress, progressHealth, ResearchTracker, withResearch } from "../services/research-progress.js";
+import { heartbeatIntervalMs, heartbeatStaleMs, initialProgress, initialDocumentReview, progressHealth, ResearchTracker, withResearch } from "../services/research-progress.js";
 import { ModelQueue } from "../services/model-queue.js";
 
 afterEach(() => vi.useRealTimers());
 
 describe("research progress", () => {
+  it("preserves a saved request when Nomic initializes its index-specific progress key", async () => {
+    const request = { question: "busca extractos de esto", selectedText: "Texto seleccionado.", highlightIds: ["highlight-id"] };
+    const initial = initialProgress(150000);
+    initial.documentReview = initialDocumentReview("nomic:research-id", request);
+    request.selectedText = "Another selection";
+    const tracker = new ResearchTracker(initial, async () => {});
+    try {
+      await tracker.beginReview("nomic:index-query-key", false);
+      expect(tracker.snapshot().documentReview).toMatchObject({ key: "nomic:index-query-key",
+        request: { question: "busca extractos de esto", selectedText: "Texto seleccionado.", highlightIds: ["highlight-id"] } });
+    } finally { await tracker.stop("completed"); }
+  });
+
   it("keeps heartbeats separate from actual completed work and stops all writes on completion", async () => {
     vi.useFakeTimers();
     const persist = vi.fn(async () => {}), tracker = new ResearchTracker(initialProgress(150000), persist);

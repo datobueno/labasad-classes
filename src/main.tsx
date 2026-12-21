@@ -1,6 +1,10 @@
 import { api, apiBase, type HighlightRecord, type QuestionRecord } from "./api";
 import { AskAnything } from "./AskAnything";
 import { ZoteroReaderHost, type ZoteroReaderHandle } from "./ZoteroReaderHost";
+import { EntitiesPanel } from "./EntitiesPanel";
+import { RemoteEntitiesPanel } from "./RemoteEntitiesPanel";
+import { demoEntities } from "./entities-demo";
+import { validMention, type EntityMention } from "./entities";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Ellipsis, PanelLeft, PanelRight } from "lucide-react";
@@ -34,14 +38,16 @@ const demoHighlights: LocalHighlight[] = walkthrough.highlights.map(highlight =>
 const narrowReader = "(max-width: 900px)";
 
 function Reader() {
-  const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia(narrowReader).matches);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [source, setSource] = useState<LibrarySource>(exampleSource);
   const [textSourceId, setTextSourceId] = useState<string | null>(null);
   const pdfMode = source.remote && source.mimeType === 'application/pdf' && textSourceId !== source.id;
   const pdfReader = useRef<ZoteroReaderHandle>(null);
   const [pdfRect, setPdfRect] = useState<number[] | null>(null);
-  const [activePanel, setActivePanel] = useState<"chat" | "highlights" | null>("highlights");
+  const [activePanel, setActivePanel] = useState<"chat" | "highlights" | "entities" | null>("highlights");
+  const [entityLocation, setEntityLocation] = useState<{ documentId: string; mention: EntityMention } | null>(null);
+  const activeEntityMention = activePanel === 'entities' && entityLocation?.documentId === source.id ? entityLocation.mention : null;
   const highlightsOpen = activePanel === "highlights";
   const chatOpen = activePanel === "chat";
   const [highlightsBySource, setHighlightsBySource] = useState<Record<string, LocalHighlight[]>>({
@@ -78,6 +84,34 @@ function Reader() {
     id: highlight.id, startOffset: highlight.startOffset, endOffset: highlight.endOffset, color: highlight.colorValue ?? "#fff09b",
   }));
   const sections = getReaderSections(source);
+  const canonicalEntityText = source.remote ? source.pages?.map(page => page.text).join('\n\n') ?? ''
+    : source.document.sections.flatMap(section => [section.title, ...section.paragraphs]).filter(Boolean).join('\n\n');
+  const entitySnapshot = source.id === exampleSource.id ? demoEntities(source.id, canonicalEntityText) : null;
+  const prepareEntityLocation = React.useCallback(async (mention: EntityMention) => {
+    if (!validMention(mention, canonicalEntityText)) throw Error('La entidad no coincide con el texto del documento.');
+    if (pdfMode) {
+      if (!pdfReader.current) throw Error('El lector PDF no está disponible.');
+      await pdfReader.current.prepareLocation(mention);
+    }
+  }, [canonicalEntityText, pdfMode]);
+  function locateEntity(mention: EntityMention) {
+    if (!validMention(mention, canonicalEntityText)) { setError('La entidad no coincide con el texto del documento.'); return; }
+    setActiveHighlightId(null); setNavigation(null); setLocatedPassage(null);
+    setEntityLocation({ documentId: source.id, mention });
+  }
+  useEffect(() => {
+    if (activePanel !== 'entities') setEntityLocation(null);
+  }, [activePanel, source.id]);
+  useLayoutEffect(() => {
+    if (pdfMode) {
+      pdfReader.current?.locate(activeEntityMention);
+      return;
+    }
+    if (activeEntityMention) {
+      const target = reader.current?.querySelector<HTMLElement>('[data-entity-passage]');
+      if (target && reader.current) centerHighlight(target, reader.current);
+    }
+  }, [activeEntityMention, pdfMode]);
   const questionOptions = source.remote ? questions.map(question => ({ id: question.id, texto: question.content }))
     : walkthrough.questions.map(question => ({ id: question.id, texto: question.content }));
   const highlightEntries: EntradaSubrayado[] = source.remote ? orderedRemoteHighlights.map(highlight => ({
@@ -252,11 +286,12 @@ function Reader() {
   }
 
   function renderLocatedText(text: string, researchStartOffset: number | null) {
-    if (!locatedPassage || researchStartOffset === null) return text;
-    const start = Math.max(0, locatedPassage.startOffset - researchStartOffset);
-    const end = Math.min(text.length, locatedPassage.endOffset - researchStartOffset);
+    const location = activeEntityMention ?? locatedPassage;
+    if (!location || researchStartOffset === null) return text;
+    const start = Math.max(0, location.startOffset - researchStartOffset);
+    const end = Math.min(text.length, location.endOffset - researchStartOffset);
     if (start >= end) return text;
-    return <>{text.slice(0, start)}<mark className="document-search-passage" data-search-passage="" tabIndex={-1}>
+    return <>{text.slice(0, start)}<mark className="document-search-passage" data-search-passage={activeEntityMention ? undefined : ''} data-entity-passage={activeEntityMention ? '' : undefined} tabIndex={-1}>
       {text.slice(start, end)}</mark>{text.slice(end)}</>;
   }
 
@@ -322,7 +357,7 @@ function Reader() {
         <LibrarySidebar expanded={sidebarOpen} onExpandedChange={setSidebarOpen}
           favoritesOpen={favoritesOnly && highlightsOpen}
           onFavoritesChange={() => { setFavoritesOnly(value => !(value && highlightsOpen)); setActivePanel("highlights"); }}
-          onSelectSource={selectSource} />
+          onSelectSource={selectSource} onOpenEntities={() => setActivePanel('entities')} />
 
         <div className="reader-stage">
         <main className="reader-scroll" data-pdf={pdfMode || undefined} data-anchored={activeHighlightId ? true : undefined} aria-label="Lector de documento" tabIndex={0} ref={reader}>
@@ -371,7 +406,15 @@ function Reader() {
               <img src={messagesIcon} alt="" width={24} height={24} />
               <span>Conversación</span>
             </Button>
+            <Button type="button" variant="ghost" className="reader-panel-toggle"
+              aria-label="Entidades del documento" aria-pressed={activePanel === 'entities'} aria-controls="reader-entities"
+              onClick={() => setActivePanel('entities')}>Entidades</Button>
           </div>
+
+        {activePanel === 'entities' && <div id="reader-entities" className="reader-results" role="region" aria-label="Entidades del documento">
+          {source.remote ? <RemoteEntitiesPanel prepareLocation={prepareEntityLocation} key={source.id} documentId={source.id} onLocate={locateEntity} onClear={() => setEntityLocation(null)} />
+            : <EntitiesPanel prepareLocation={prepareEntityLocation} key={source.id} snapshot={entitySnapshot} onLocate={locateEntity} />}
+        </div>}
 
         <div id="reader-chat-results" className="reader-results" role="region" aria-label="Resultados del chat" hidden={!chatOpen}>
           {source.id!=="empty" && <AskAnything key={source.id} documentId={source.remote ? source.id : null}

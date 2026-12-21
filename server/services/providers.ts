@@ -8,7 +8,10 @@ import { observeOperation } from "./observability.js";
 import { ModelQueue } from "./model-queue.js";
 import { currentResearch } from "./research-progress.js";
 import { makeOllamaModel, ollamaModel } from "./ollama.js";
-export type ModelConfig = { modelProvider?: "groq" | "ollama"; ollamaBaseUrl?: string };
+import { makeNomicModel } from "./nomic.js";
+import type { NomicIndexStore } from "./nomic-index-store.js";
+import { makeSemanticDocumentSearch } from "./semantic-document-search.js";
+export type ModelConfig = { modelProvider?: "groq" | "ollama"; ollamaBaseUrl?: string; documentSearch?: "nomic" | "gpt-oss" };
 export type Hit={url:string;title:string;description:string;siteName?:string;author?:string|null};
 export type Evidence=Hit&{excerpt:string;explanation?:string;truncated?:boolean};
 export type Provider={
@@ -16,6 +19,7 @@ export type Provider={
   limits?:ResearchLimits;
   modelIdentity?:string;
   documentConcurrency?:1|2;
+  documentSearch?: ReturnType<typeof makeSemanticDocumentSearch>;
   json(system:string,data:unknown,usage:Usage,signal:AbortSignal,format?:Record<string,unknown>,onContent?:ContentSink):Promise<unknown>;
   search(query:string,usage:Usage,signal:AbortSignal):Promise<Hit[]>;
   scrape(hit:Hit,usage:Usage,signal:AbortSignal):Promise<Evidence|null>;
@@ -171,13 +175,14 @@ function makeRawProvider(config:ModelConfig & {mode:"mock"|"live";groqKey?:strin
   };
 }
 
-export function makeProvider(config: Parameters<typeof makeRawProvider>[0]): Provider {
+export function makeProvider(config: Parameters<typeof makeRawProvider>[0], searchStore?: NomicIndexStore): Provider {
   config = { ...config, limits: config.limits ?? researchLimits(process.env, config.modelProvider) };
   const provider = makeRawProvider(config);
   if (provider.mock) return provider;
   return {
     mock: false,
     limits: config.limits,
+    documentSearch: config.documentSearch === "nomic" ? makeSemanticDocumentSearch(makeNomicModel(config.ollamaBaseUrl, researchLimits(process.env, "ollama").providerTimeoutMs), { store: searchStore }) : undefined,
     modelIdentity: `${config.modelProvider ?? "groq"}:${config.modelProvider === "ollama" ? ollamaModel : "openai/gpt-oss-20b"}`,
     documentConcurrency: config.modelProvider === "ollama" ? 1 : 2,
     json(system, data, usage, signal, format, onContent) {

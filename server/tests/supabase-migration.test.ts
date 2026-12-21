@@ -48,7 +48,12 @@ it('imports every table preserving JSON, booleans, IDs, hierarchy and relationsh
     await migrateDatabase(store.client); // Repeatable schema migration never resets data.
     expect(await store.db.select().from(schema.documents)).toHaveLength(1);
     const tables = await store.client`SELECT relname,relrowsecurity FROM pg_class WHERE relnamespace=current_schema()::regnamespace AND relkind='r' AND relname <> '_goodpoint_migrations'`;
-    expect(tables).toHaveLength(11);
+    expect(tables).toHaveLength(16);
+    expect(tables.some(t => t.relname === 'entity_runs')).toBe(true);
+    expect(tables.some(t => t.relname === 'entity_blocks')).toBe(true);
+    expect(tables.some(t => t.relname === 'entity_mentions')).toBe(true);
+    expect(tables.some(t => t.relname === 'nomic_preparations')).toBe(true);
+    expect(tables.some(t => t.relname === 'nomic_indexes')).toBe(true);
     expect(tables.some(t => t.relname === 'reader_annotations')).toBe(true);
     expect(tables.some(t => t.relname === 'research_progress')).toBe(true);
     expect(tables.every(t=>t.relrowsecurity)).toBe(true);

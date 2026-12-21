@@ -6,12 +6,12 @@ import type { Store } from "../db/index.js";
 import { conversations, messages, research, researchProgress, websource, highlights, type Usage } from "../db/schema.js";
 import { getDocument, dates, now } from "./library.js";
 import { missing, invalid, ApiError } from "../middleware/errors.js";
-import { investigate } from "../agents/research.js";
+import { investigate, usesLocalDocumentSearch } from "../agents/research.js";
 import type { Provider } from "../services/providers.js";
 import { buildResearchContext } from "../services/research-context.js";
 import { researchLimits } from "../services/research-limits.js";
 import { observeOperation } from "../services/observability.js";
-import { initialProgress, progressHealth, ResearchTracker, withResearch, type ReviewResume } from "../services/research-progress.js";
+import { initialProgress, initialDocumentReview, progressHealth, ResearchTracker, withResearch, type ReviewResume } from "../services/research-progress.js";
 import { persistProgress, progressRow } from "../services/research-progress-store.js";
 const input = z.object({ question: z.string().trim().min(1).max(4000), documentId: z.string().uuid(), conversationId: z.string().uuid().nullable().optional(), selectedText: z.string().max(12000).default(""), highlightIds: z.array(z.string().uuid()).max(20).default([]), resumeResearchId: z.string().uuid().optional(), allowExternal: z.boolean().default(false), allowWeb: z.boolean().default(false) }).strict();
 export function researchRoutes(db: Store, provider: Provider) {
@@ -57,7 +57,8 @@ export function researchRoutes(db: Store, provider: Provider) {
     const busy = new Set<string>();
     r.post("/research", async (req, res) => {
         const b = input.parse(req.body), d = (await getDocument(db, b.documentId));
-        if (!provider.mock && !b.allowExternal)
+        const localSearch = usesLocalDocumentSearch(provider, b.question, b.allowWeb);
+        if (!provider.mock && !b.allowExternal && (!localSearch || b.resumeResearchId))
             throw new ApiError(403, "CONSENT_REQUIRED", "Explicit consent to process document context with the configured model is required");
         if (b.selectedText && !d.extractedText.includes(b.selectedText))
             throw invalid("Selected text is not part of active document");
@@ -84,7 +85,9 @@ export function researchRoutes(db: Store, provider: Provider) {
                 || b.highlightIds.length) throw invalid("La continuación debe conservar la pregunta y selección originales, sin búsqueda web");
             resume = { researchId: b.resumeResearchId, review };
         }
-        const limits = provider.limits ?? researchLimits();
+        if (b.resumeResearchId && localSearch)
+            throw new ApiError(409, "REVIEW_CHANGED", "La revisión anterior usa otro motor; inicia una búsqueda nueva.");
+        const limits = localSearch ? researchLimits(process.env, "ollama") : provider.limits ?? researchLimits();
         const c = old ?? (await create(d.id)), prior = (await history(c.id)).map(m => ({ role: m.role, content: m.content }));
         const context = buildResearchContext(d, b, selected, prior, limits);
         const messageId = randomUUID(), researchId = randomUUID(), usage: Usage = { inputTokens: 0, outputTokens: 0, searchCalls: 0, scrapeCalls: 0 }, queries: string[] = [];
@@ -93,6 +96,10 @@ export function researchRoutes(db: Store, provider: Provider) {
         active++;
         busy.add(c.id);
         const initial = initialProgress(limits.requestTimeoutMs);
+        // Save the referent atomically with the question, even if indexing fails or is cancelled.
+        if (localSearch) initial.documentReview = initialDocumentReview(`nomic:${researchId}`, {
+            question: b.question, selectedText: context.selectedText, highlightIds: b.highlightIds,
+        });
         try {
         (await db.transaction(async (tx) => {
             (await tx.insert(messages).values({ id: messageId, conversationId: c.id, role: "user", content: b.question, createdAt: now() }));

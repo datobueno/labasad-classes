@@ -8,9 +8,15 @@ import { generateResponse } from "../services/response-generator.js";
 import { isDocumentLookup, locatePassages, type SearchDocument } from "../services/document-search.js";
 import { currentResearch } from "../services/research-progress.js";
 
+export function usesLocalDocumentSearch(provider: Provider, question: string, allowWeb: boolean) {
+  return !provider.mock && !!provider.documentSearch && (isDocumentLookup(question) || !allowWeb);
+}
+
 export async function investigate(provider:Provider,context:ResearchContext,usage:Usage,queries:string[],signal:AbortSignal,limits:ResearchLimits=researchLimits(),document?:SearchDocument){
   signal.throwIfAborted();
   if(document){
+    if (usesLocalDocumentSearch(provider, context.question, context.allowWeb))
+      return provider.documentSearch!.locate(document, context, usage, signal);
     const lookup=isDocumentLookup(context.question);
     if(lookup||!context.allowWeb)return locatePassages(provider,document,context,usage,signal,limits);
   }

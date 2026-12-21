@@ -1,8 +1,14 @@
 /** Preserve arrival order and every visible card; only exact ranges are duplicates. */
-export function uniqueDocumentPassages<T extends { startOffset: number; endOffset: number }>(passages: readonly T[]): T[] {
+export function documentPassageKey(passage: { id?: string; startOffset: number; endOffset: number; parts?: { page: number; startOffset: number; endOffset: number }[] }) {
+  const source = passage.parts?.map(part => `${part.page}:${part.startOffset}:${part.endOffset}`).join("|")
+    ?? `${passage.startOffset}:${passage.endOffset}`;
+  // New Nomic results retain their search identity; legacy GPT OSS deduplication remains range based.
+  return passage.id?.startsWith("nomic:") ? `${passage.id}:${source}` : source;
+}
+export function uniqueDocumentPassages<T extends { id?: string; startOffset: number; endOffset: number; parts?: { page: number; startOffset: number; endOffset: number }[] }>(passages: readonly T[]): T[] {
   const seen = new Set<string>();
   return passages.filter(passage => {
-    const key = `${passage.startOffset}:${passage.endOffset}`;
+    const key = documentPassageKey(passage);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -21,7 +27,7 @@ export function documentSearchResults(answer: string) {
     });
   if (!passages.length) return null;
   return {
-    summary: `He encontrado ${passages.length} ${passages.length === 1 ? "extracto literal" : "extractos literales"} ${partial ? "en el contexto seleccionado. No se ha revisado todo el documento." : "en el documento."}`,
+    summary: `He encontrado ${passages.length} ${answer.includes("Pasajes relacionados.") ? (passages.length === 1 ? "pasaje relacionado" : "pasajes relacionados") : (passages.length === 1 ? "extracto literal" : "extractos literales")} ${partial ? "en el contexto seleccionado. No se ha revisado todo el documento." : "en el documento."}`,
     passages,
   };
 }
